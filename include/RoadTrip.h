@@ -2,6 +2,7 @@
 #include "GameAudio.h"
 #include "DamageLed.h"
 #include "GameGfx.h"
+#include "art/RoadTripArt.h"
 #include <math.h>
 
 // Road Trip Rally: an arcade cross-country race over five stages. Beat the
@@ -18,8 +19,10 @@ enum Prop { PALM, UMBRELLA, CACTUS, ROCK, PINE, SNOWMAN, BARN, HAYBALE, STREETLI
 constexpr float segLen = 200, roadW = 1000, camH = 1000, depth = 0.84f;
 constexpr float playerZ = camH * depth;       // The car sits this far ahead of the camera.
 constexpr float maxSpeed = segLen * 45;       // Fastest car's top speed, units per second.
-constexpr int drawDist = 60, horizonY = 120;
-constexpr int stageCount = 5, rivalCount = 5, trafficCount = 6, carCount = rivalCount + trafficCount;
+// 200 segments (40,000 units) reach almost to the horizon, so the road no
+// longer stops short in the middle of the fields.
+constexpr int drawDist = 200, horizonY = 120;
+constexpr int stageCount = 5, rivalCount = 5, trafficCount = 4, carCount = rivalCount + trafficCount;
 constexpr float startTime = 25, checkpointBonus = 20;
 
 struct Ride { const char *name; float top, accel, grip, offroad; Style style; uint16_t color; };
@@ -51,7 +54,7 @@ const Theme themes[stageCount] = {
   {"SUNNY COAST",   coast,  rgb(73,146,255), rgb(182,219,255), rgb(255,219,146), rgb(255,219,109), rgb(255,36,36), TFT_WHITE, rgb(109,109,109), PALM, UMBRELLA},
   {"CACTUS CANYON", canyon, rgb(255,146,73), rgb(255,219,146), rgb(219,146,73),  rgb(219,109,73),  rgb(255,255,255), rgb(146,36,0), rgb(109,73,73), CACTUS, ROCK},
   {"PINE PEAKS",    peaks,  rgb(109,182,255), rgb(219,255,255), rgb(73,182,73),   rgb(73,146,73),   rgb(255,36,36), TFT_WHITE, rgb(109,109,109), PINE, SNOWMAN},
-  {"FARM FIELDS",   farm,   rgb(255,182,109), rgb(255,255,170), rgb(146,219,73),  rgb(182,219,73),  rgb(255,255,255), rgb(219,0,0), rgb(109,109,109), BARN, HAYBALE},
+  {"FARM FIELDS",   farm,   rgb(255,182,109), rgb(255,255,170), rgb(146,219,73),  rgb(182,219,73),  rgb(255,255,255), rgb(219,0,0), rgb(109,109,109), HAYBALE, BARN},
   {"NEON NIGHT",    neon,   rgb(0,0,36),     rgb(73,0,109),    rgb(36,36,73),    rgb(36,36,36),    rgb(255,0,255), rgb(0,255,255), rgb(73,73,73), STREETLIGHT, NEON},
 };
 
@@ -60,7 +63,7 @@ const TouchButton garageCards[3] = {{5,38,100,198},{110,38,100,198},{215,38,100,
 const TouchButton nextButton = {40, 164, 112, 34};
 const TouchButton leaveButton = {168, 164, 112, 34};
 
-struct Car { float z, x, targetX, speed; uint16_t color; uint8_t style; bool rival; };
+struct Car { float z, x, targetX, speed; uint16_t color; uint8_t style; bool rival; float cruise; };
 
 Stage stage = GARAGE;
 int ride = 0, level = 0;
@@ -135,155 +138,62 @@ void trap(float xb, float yb, float wb, float xt, float yt, float wt, uint16_t c
   }
 }
 
-void carBack(int x, int bottom, int w, uint16_t color, int style, bool brake, int lean = 0, bool racer = false) {
+// Cars and scenery are pre-rendered images from include/art/RoadTripArt.h (made
+// by tools/art). Car bodies and neon tubes are painted in marker colors that a
+// remap table turns into each car's own color.
+using GameGfx::Image;
+namespace Art = RoadTripArt;
+struct CarArt { const Image *big, *mid, *small, *left, *right; };
+const CarArt carArt[6] = {
+  {&Art::carRoadster92, &Art::carRoadster46, &Art::carRoadster22, &Art::carRoadster92L, &Art::carRoadster92R},
+  {&Art::carMuscle92, &Art::carMuscle46, &Art::carMuscle22, &Art::carMuscle92L, &Art::carMuscle92R},
+  {&Art::carOffroad92, &Art::carOffroad46, &Art::carOffroad22, &Art::carOffroad92L, &Art::carOffroad92R},
+  {&Art::carSedan92, &Art::carSedan46, &Art::carSedan22},
+  {&Art::carVan92, &Art::carVan46, &Art::carVan22},
+  {&Art::carTruck92, &Art::carTruck46, &Art::carTruck22},
+};
+
+// A car seen from behind, w pixels wide with its bottom center on (x, bottom).
+void carBack(int x, int bottom, int w, uint16_t color, int style, bool brake, int lean = 0) {
   if (w < 3) return;
-  if (w < 8) { gameFrame.fillRect(x - w / 2, bottom - w / 2, w, w / 2, color); return; }
-  const uint16_t shade = GameGfx::darker(color), shine = GameGfx::lighter(color);
-  const int h = style == TRUCK ? w : style == VAN ? w * 4 / 5 : style == OFFROAD ? w * 7 / 10 : w * 11 / 20;
+  const CarArt &a = carArt[style];
+  const Image *img = w <= 26 ? a.small : w <= 52 ? a.mid : a.big;
+  if (img == a.big && lean < 0 && a.left) img = a.left;
+  else if (img == a.big && lean > 0 && a.right) img = a.right;
   GameGfx::darkenEllipse(x, bottom, w * 3 / 5, max(1, w / 10));
-  const int tw = max(2, w / 6), th = max(2, h / 3);
-  gameFrame.fillRoundRect(x - w / 2, bottom - th, tw, th, max(1, tw / 3), rgb(36,36,36));
-  gameFrame.fillRoundRect(x + w / 2 - tw, bottom - th, tw, th, max(1, tw / 3), rgb(36,36,36));
-  int lightY;
-  if (style == VAN || style == TRUCK) {
-    const int bw = style == TRUCK ? w * 11 / 10 : w;
-    gameFrame.fillRoundRect(x - bw / 2, bottom - h, bw, h * 7 / 8, max(1, w / 16), color);
-    gameFrame.drawFastVLine(x, bottom - h + 2, h * 7 / 8 - 4, shade);  // Rear doors.
-    if (style == VAN) {
-      gameFrame.fillRect(x - w / 2 + w / 10, bottom - h + h / 8, w * 3 / 10, h / 5, rgb(36,73,109));
-      gameFrame.fillRect(x + w / 10, bottom - h + h / 8, w * 3 / 10, h / 5, rgb(36,73,109));
-    } else {
-      gameFrame.fillRect(x - bw / 2, bottom - h + h / 3, bw, max(1, h / 8), shine);  // Trailer stripe.
-    }
-    lightY = bottom - h / 4;
-  } else {
-    const bool open = style == ROADSTER;
-    const int bodyTop = bottom - h * 3 / 5, cabW = style == OFFROAD ? w * 17 / 20 : w * 7 / 10;
-    const int cx = x + lean * w / 18;
-    if (open) {
-      // Convertible: headrests and the driver's head peeking over the seat.
-      gameFrame.fillRoundRect(cx - w / 4 - w / 14, bodyTop - h / 4, w / 7, h / 4 + 2, max(1, w / 20), rgb(36,36,36));
-      gameFrame.fillRoundRect(cx + w / 4 - w / 14, bodyTop - h / 4, w / 7, h / 4 + 2, max(1, w / 20), rgb(36,36,36));
-      gameFrame.fillCircle(cx - w / 4, bodyTop - h / 3, max(2, w / 11), rgb(146,73,0));
-    } else {
-      gameFrame.fillRoundRect(cx - cabW / 2, bottom - h, cabW, h / 2, max(1, w / 12), shade);
-      gameFrame.fillRoundRect(cx - cabW / 2 + max(1, w / 16), bottom - h + max(1, h / 10), cabW - 2 * max(1, w / 16), h / 3, max(1, w / 16), rgb(36,73,109));
-      gameFrame.drawLine(cx - cabW / 5, bottom - h + h / 3, cx - cabW / 10, bottom - h + h / 8, rgb(146,182,255));
-    }
-    gameFrame.fillRoundRect(x - w / 2, bodyTop, w, h * 3 / 5 - h / 8, max(1, w / 12), color);
-    gameFrame.drawFastHLine(x - w / 2 + 2, bodyTop + 1, w - 4, shine);
-    if (style == MUSCLE || racer) {
-      // Racing stripes and a spoiler.
-      gameFrame.fillRect(x - max(2, w / 12), bodyTop, max(1, w / 18), h * 2 / 5, TFT_WHITE);
-      gameFrame.fillRect(x + max(2, w / 12) - max(1, w / 18), bodyTop, max(1, w / 18), h * 2 / 5, TFT_WHITE);
-      gameFrame.fillRect(x - w / 2 + 2, bodyTop - max(2, h / 10), w - 4, max(2, h / 12), rgb(36,36,36));
-    }
-    if (style == OFFROAD) gameFrame.fillCircle(x, bodyTop + h / 5, max(2, w / 8), rgb(36,36,36));  // Spare tire.
-    lightY = bodyTop + h / 8;
-  }
-  const int lw = max(2, w / 6), lh = max(1, h / 8);
-  const uint16_t lamp = brake ? rgb(255,73,85) : rgb(182,0,0);
-  gameFrame.fillRect(x - w / 2 + 2, lightY, lw, lh, lamp);
-  gameFrame.fillRect(x + w / 2 - 2 - lw, lightY, lw, lh, lamp);
-  if (brake && w > 30) {
-    GameGfx::glow(x - w / 2 + 2 + lw / 2, lightY, lw + 3, TFT_RED);
-    GameGfx::glow(x + w / 2 - 2 - lw / 2, lightY, lw + 3, TFT_RED);
-  }
-  gameFrame.fillRect(x - w / 2 + 1, bottom - max(2, h / 8), w - 2, max(2, h / 8), rgb(36,36,36));
-  if (w >= 20) gameFrame.fillRect(x - w / 8, bottom - max(2, h / 8) - max(2, h / 9), w / 4, max(2, h / 9), TFT_WHITE);
+  const uint8_t *remap = GameGfx::bodyRemap(color, brake ? rgb(255,36,36) : rgb(146,0,0), brake ? rgb(255,182,182) : rgb(219,36,36));
+  // Within a few pixels of the drawn size, skip scaling so details stay crisp.
+  const float scale = abs(w - img->w) <= 3 ? 1.0f : w / (float)img->w;
+  GameGfx::drawImageScaled(*img, x, bottom, scale, false, remap);
 }
 
 // Roadside scenery, sized by u: half the road's width on screen at that spot.
-void prop(Prop p, int x, int b, float u, uint32_t now) {
-  const int s = (int)u;
-  if (s < 2) return;
-  switch (p) {
-    case PALM: {
-      int tx = x, ty = b;
-      for (int i = 0; i < 4; ++i) {  // Curved trunk.
-        const int nx = tx + s / 14, ny = ty - s * 3 / 8;
-        gameFrame.drawWideLine(tx, ty, nx, ny, max(2.0f, u / 9), rgb(146,109,36));
-        tx = nx; ty = ny;
-      }
-      const float a[5] = {-2.6f, -2.0f, -1.2f, -0.6f, -0.1f};
-      for (float ang : a)
-        gameFrame.drawWideLine(tx, ty, tx + (int)(cosf(ang) * s * 0.7f), ty + (int)(sinf(ang) * s * 0.35f) + s / 6, max(2.0f, u / 10), rgb(36,146,36));
-      gameFrame.fillCircle(tx, ty + s / 16, max(1, s / 14), rgb(109,73,0));
-      break;
-    }
-    case UMBRELLA:
-      gameFrame.drawFastVLine(x, b - s * 3 / 5, s * 3 / 5, rgb(219,219,219));
-      // Striped canopy: alternating pink and white wedges.
-      for (int k = 0; k < 4; ++k)
-        gameFrame.fillTriangle(x, b - s * 9 / 10, x - s / 3 + k * s / 6, b - s * 3 / 5, x - s / 3 + (k + 1) * s / 6, b - s * 3 / 5,
-                               k % 2 ? TFT_WHITE : rgb(255,73,146));
-      break;
-    case CACTUS: {
-      const uint16_t g = rgb(73,146,36);
-      const int tw = max(2, s / 6);
-      gameFrame.fillRoundRect(x - tw / 2, b - s, tw, s, tw / 2, g);
-      gameFrame.fillRoundRect(x - tw * 2, b - s * 3 / 5, tw * 3 / 2 + 1, max(2, tw * 2 / 3), tw / 3, g);
-      gameFrame.fillRoundRect(x - tw * 2, b - s * 4 / 5, max(2, tw * 2 / 3), s / 4, tw / 3, g);
-      gameFrame.fillRoundRect(x + tw / 2, b - s / 2, tw * 3 / 2, max(2, tw * 2 / 3), tw / 3, g);
-      gameFrame.fillRoundRect(x + tw * 3 / 2, b - s * 3 / 4, max(2, tw * 2 / 3), s / 4 + 1, tw / 3, g);
-      break;
-    }
-    case ROCK:
-      gameFrame.fillEllipse(x, b - s / 6, s / 3, s / 6 + 1, rgb(146,73,36));
-      gameFrame.fillEllipse(x - s / 10, b - s / 4, s / 6, s / 12 + 1, rgb(182,109,73));
-      break;
-    case PINE:
-      gameFrame.fillRect(x - max(1, s / 16), b - s / 5, max(2, s / 8), s / 5, rgb(109,73,0));
-      for (int i = 0; i < 3; ++i) {
-        const int top = b - s + i * s / 4, half = s / 5 + i * s / 9;
-        gameFrame.fillTriangle(x, top, x - half, top + s * 2 / 5, x + half, top + s * 2 / 5, rgb(0,109,36));
-        gameFrame.fillTriangle(x, top, x - half / 3, top + s / 8, x + half / 3, top + s / 8, TFT_WHITE);  // Snowy tip.
-      }
-      break;
-    case SNOWMAN:
-      gameFrame.fillCircle(x, b - s / 5, s / 5, TFT_WHITE);
-      gameFrame.fillCircle(x, b - s / 2, s / 7, TFT_WHITE);
-      gameFrame.fillRect(x - s / 9, b - s * 4 / 5, s * 2 / 9, s / 6, rgb(36,36,36));  // Top hat.
-      gameFrame.fillRect(x - s / 6, b - s * 2 / 3, s / 3, max(1, s / 30), rgb(36,36,36));
-      if (s > 20) {
-        gameFrame.fillCircle(x - s / 20, b - s / 2 - s / 30, 1, TFT_BLACK);
-        gameFrame.fillCircle(x + s / 20, b - s / 2 - s / 30, 1, TFT_BLACK);
-        gameFrame.fillTriangle(x, b - s / 2, x + s / 8, b - s / 2 + s / 40, x, b - s / 2 + s / 20, rgb(255,146,0));
-      }
-      break;
-    case BARN: {
-      const int w = s, h = s * 3 / 5;
-      gameFrame.fillRect(x - w / 2, b - h, w, h, rgb(182,36,36));
-      gameFrame.fillTriangle(x - w / 2 - s / 12, b - h, x + w / 2 + s / 12, b - h, x, b - h - s * 2 / 5, rgb(146,0,0));
-      gameFrame.fillRect(x - w / 6, b - h / 2, w / 3, h / 2, TFT_WHITE);
-      gameFrame.drawLine(x - w / 6, b - h / 2, x + w / 6, b - 1, rgb(182,36,36));
-      gameFrame.drawLine(x + w / 6, b - h / 2, x - w / 6, b - 1, rgb(182,36,36));
-      break;
-    }
-    case HAYBALE:
-      gameFrame.fillRoundRect(x - s / 4, b - s / 4, s / 2, s / 4, max(1, s / 14), rgb(219,182,73));
-      gameFrame.drawFastHLine(x - s / 4, b - s / 6, s / 2, rgb(182,146,36));
-      break;
-    case STREETLIGHT: {
-      gameFrame.drawWideLine(x, b, x, b - s * 6 / 5, max(1.0f, u / 20), rgb(109,109,109));
-      GameGfx::glow(x, b - s * 6 / 5, max(3, s / 3), rgb(255,219,109));
-      gameFrame.fillCircle(x, b - s * 6 / 5, max(1, s / 14), rgb(255,255,182));
-      break;
-    }
-    case NEON: {
-      const uint16_t glowC[3] = {rgb(255,0,255), rgb(0,255,255), rgb(255,255,0)};
-      const uint16_t c = glowC[(x / 40 + now / 400) % 3];
-      const int w = s * 4 / 5, h = s * 2 / 5;
-      gameFrame.fillRect(x - max(1, s / 30), b - s / 2, max(2, s / 15), s / 2, rgb(73,73,73));
-      gameFrame.fillRoundRect(x - w / 2, b - s / 2 - h, w, h, max(1, s / 12), rgb(36,0,73));
-      gameFrame.drawRoundRect(x - w / 2, b - s / 2 - h, w, h, max(1, s / 12), c);
-      if (s > 50) {
-        gameFrame.setTextColor(c);
-        gameFrame.drawCentreString((x / 40) % 2 ? "DINER" : "MOTEL", x, b - s / 2 - h / 2 - 7, 2);
-      } else gameFrame.drawFastHLine(x - w / 3, b - s / 2 - h / 2, w * 2 / 3, c);
-      break;
-    }
-  }
+struct PropArt { const Image *big, *small; float height; };
+const PropArt propArt[] = {
+  {&Art::propPalmBig, &Art::propPalmSmall, 1.5f},
+  {&Art::propUmbrellaBig, &Art::propUmbrellaSmall, 0.9f},
+  {&Art::propCactusBig, &Art::propCactusSmall, 1.05f},
+  {&Art::propRockBig, &Art::propRockSmall, 0.45f},
+  {&Art::propPineBig, &Art::propPineSmall, 1.35f},
+  {&Art::propSnowmanBig, &Art::propSnowmanSmall, 0.8f},
+  {&Art::propBarnBig, &Art::propBarnSmall, 1.15f},
+  {&Art::propHaybaleBig, &Art::propHaybaleSmall, 0.35f},
+  {&Art::propStreetlightBig, &Art::propStreetlightSmall, 1.35f},
+  {&Art::propDinerBig, &Art::propDinerSmall, 1.0f},
+};
+
+void prop(Prop p, int x, int b, float u, uint32_t now, int seed = 0, bool flip = false) {
+  PropArt art = propArt[p];
+  if (p == NEON && seed % 2) art = {&Art::propMotelBig, &Art::propMotelSmall, art.height};
+  const float h = art.height * u;
+  if (h < 3) return;
+  const Image &img = h <= art.small->h * 1.2f ? *art.small : *art.big;
+  const uint8_t *remap = nullptr;
+  if (p == NEON) {
+    const uint16_t glowC[3] = {rgb(255,0,255), rgb(0,255,255), rgb(255,255,0)};
+    remap = GameGfx::bodyRemap(glowC[(seed / 2 + now / 400) % 3]);
+  } else if (p == STREETLIGHT) GameGfx::glow(x + (flip ? -1 : 1) * (int)(h * 0.19f), b - (int)(h * 0.9f), max(3, (int)(u / 3)), rgb(255,219,109));
+  GameGfx::drawImageScaled(img, x, b, h / img.h, flip, remap);
 }
 
 // Arch over the road at checkpoints, checkered at the finish.
@@ -308,68 +218,12 @@ void arch(float x, float y, float w, bool finishLine) {
 }
 
 // ---- Backgrounds ------------------------------------------------------------
-void cloud(int x, int y, int s) {
-  gameFrame.fillCircle(x, y, s, TFT_WHITE);
-  gameFrame.fillCircle(x + s, y + s / 3, s * 2 / 3, TFT_WHITE);
-  gameFrame.fillCircle(x - s, y + s / 3, s * 2 / 3, TFT_WHITE);
-}
-int wrap(int v, int span) { return ((v % span) + span) % span; }
+const Image *const skies[stageCount] = {&Art::skyCoast, &Art::skyCanyon, &Art::skyPeaks, &Art::skyFarm, &Art::skyNight};
 
 void background(uint32_t now) {
-  const Theme &t = themes[level];
-  GameGfx::gradient(0, 0, 320, horizonY, t.skyTop, t.skyBottom);
-  gameFrame.fillRect(0, horizonY, 320, 240 - horizonY, t.groundA);
-  const int off = (int)bgOffset;
-  if (level != 4)
-    for (int i = 0; i < 3; ++i) cloud(wrap(i * 140 - off / 4, 440) - 60, 44 + i * 12, 8 + i * 2);
-  switch (level) {
-    case 0:  // Sun over the ocean, with little islands.
-      GameGfx::glow(250 - off / 30, 62, 30, rgb(255,255,146));
-      gameFrame.fillCircle(250 - off / 30, 62, 14, rgb(255,255,109));
-      gameFrame.fillRect(0, horizonY - 14, 320, 14, rgb(36,109,219));
-      for (int i = 0; i < 3; ++i) gameFrame.fillEllipse(wrap(i * 150 - off / 2, 450) - 60, horizonY - 14, 28, 6, rgb(73,146,73));
-      for (int y = horizonY - 11; y < horizonY; y += 4)
-        for (int x = -wrap(off + (int)(now / 50), 40); x < 320; x += 40) gameFrame.drawFastHLine(x + (y % 8) * 2, y, 8, TFT_WHITE);
-      break;
-    case 1:  // Red mesas.
-      for (int i = 0; i < 5; ++i) {
-        const int x = wrap(i * 90 - off / 2, 450) - 70, w = 50 + (i % 3) * 20, h = 26 + (i % 2) * 18;
-        gameFrame.fillRect(x, horizonY - h, w, h, rgb(182,73,36));
-        gameFrame.fillTriangle(x - 12, horizonY, x, horizonY - h, x, horizonY, rgb(182,73,36));
-        gameFrame.fillTriangle(x + w + 12, horizonY, x + w, horizonY - h, x + w, horizonY, rgb(146,36,36));
-        gameFrame.fillRect(x, horizonY - h, w, 3, rgb(219,109,73));
-      }
-      break;
-    case 2:  // Snowy mountains in two layers.
-      for (int layer = 0; layer < 2; ++layer)
-        for (int i = 0; i < 5; ++i) {
-          const int x = wrap(i * 100 - off / (3 - layer), 500) - 90, h = layer ? 40 + (i % 2) * 14 : 62 + (i % 3) * 10;
-          const uint16_t c = layer ? rgb(73,109,146) : rgb(109,146,182);
-          gameFrame.fillTriangle(x - 70, horizonY, x + 70, horizonY, x, horizonY - h, c);
-          gameFrame.fillTriangle(x - 18, horizonY - h + h / 4, x + 18, horizonY - h + h / 4, x, horizonY - h, TFT_WHITE);
-        }
-      break;
-    case 3:  // Rolling hills and a windmill.
-      for (int i = 0; i < 4; ++i) gameFrame.fillEllipse(wrap(i * 120 - off / 2, 480) - 80, horizonY, 90, 24 + (i % 2) * 10, rgb(73,146,36));
-      {
-        const int wx = wrap(200 - off / 2, 480) - 80;
-        gameFrame.fillTriangle(wx - 5, horizonY - 20, wx + 5, horizonY - 20, wx, horizonY - 54, rgb(219,219,219));
-        const float a = now / 400.0f;
-        for (int k = 0; k < 4; ++k)
-          gameFrame.drawWideLine(wx, horizonY - 52, wx + (int)(cosf(a + k * PI / 2) * 16), horizonY - 52 + (int)(sinf(a + k * PI / 2) * 16), 3, TFT_WHITE);
-      }
-      break;
-    default:  // City lights at night.
-      for (int i = 0; i < 30; ++i) gameFrame.drawPixel((i * 97 + 13) % 320, (i * 37) % 90 + 4, (now / 300 + i) % 9 ? TFT_WHITE : rgb(146,146,255));
-      gameFrame.fillCircle(60, 40, 10, rgb(255,255,219));
-      for (int i = 0; i < 9; ++i) {
-        const int x = wrap(i * 44 - off / 2, 400) - 40, h = 30 + (int)(mix(i, 7) % 50), w = 38;
-        gameFrame.fillRect(x, horizonY - h, w, h, rgb(36,0,73));
-        for (int wy = horizonY - h + 4; wy < horizonY - 4; wy += 7)
-          for (int wx = x + 4; wx < x + w - 4; wx += 7)
-            if (mix(i * 97 + wx - x, wy) % 3 == 0) gameFrame.fillRect(wx, wy, 3, 3, rgb(255,219,109));
-      }
-  }
+  // The panorama wraps around, drifting as the road bends.
+  GameGfx::drawStrip(*skies[level], 0, (int)bgOffset / 2);
+  gameFrame.fillRect(0, horizonY, 320, 240 - horizonY, themes[level].groundA);
 }
 
 // ---- Rendering --------------------------------------------------------------
@@ -427,13 +281,14 @@ void drawSegment(int n, uint32_t now) {
   if (p.w1 < 600) {
     const uint32_t h = mix(idx, level * 31 + 7);
     if (level == 4 && idx % 8 == 0) {
-      prop(STREETLIGHT, (int)(p.x1 - p.w1 * 1.35f), (int)p.y1, p.w1, now);
-      prop(STREETLIGHT, (int)(p.x1 + p.w1 * 1.35f), (int)p.y1, p.w1, now);
+      prop(STREETLIGHT, (int)(p.x1 - p.w1 * 1.35f), (int)p.y1, p.w1, now, idx);
+      prop(STREETLIGHT, (int)(p.x1 + p.w1 * 1.35f), (int)p.y1, p.w1, now, idx, true);
     } else if (idx % 3 == 0 && h % 4 != 0) {
-      const Prop kind = (h >> 8) % 3 == 0 ? t.propB : t.propA;
+      Prop kind = (h >> 8) % 3 == 0 ? t.propB : t.propA;
+      if (kind == BARN && (h >> 16) % 3) kind = HAYBALE;  // Barns are a rare sight.
       const float side = (h >> 4) & 1 ? -1 : 1;
       const float spread = kind == BARN ? 2.2f : 1.4f;
-      prop(kind, (int)(p.x1 + side * p.w1 * (spread + ((h >> 12) % 60) / 100.0f)), (int)p.y1, p.w1, now);
+      prop(kind, (int)(p.x1 + side * p.w1 * (spread + ((h >> 12) % 60) / 100.0f)), (int)p.y1, p.w1, now, idx / 3);
     }
   }
   // Checkpoints and the finish arch.
@@ -449,7 +304,7 @@ void drawSegment(int n, uint32_t now) {
     const float w = p.w1 + (p.w2 - p.w1) * f;
     const float cx = p.x1 + (p.x2 - p.x1) * f + c.x * w;
     const float cy = p.y1 + (p.y2 - p.y1) * f;
-    carBack((int)cx, (int)cy, (int)(w * 0.5f), c.color, c.style, false, 0, c.rival);
+    carBack((int)cx, (int)cy, (int)(w * 0.5f), c.color, c.style, false);
   }
 }
 
@@ -607,7 +462,7 @@ void render() {
     // The player's car, bouncing when it runs off the road.
     const bool offroad = fabsf(playerX) > 1;
     const int bounce = (offroad && speed > 100 ? (int)((now / 40) % 2) * 2 : 0) + (shake > 0 ? random(-2, 3) : 0);
-    carBack(160 + (shake > 0 ? random(-3, 4) : 0), 234 - bounce, 92, rides[ride].color, rides[ride].style, braking, (int)steer);
+    carBack(160 + (shake > 0 ? random(-3, 4) : 0), 234 - bounce, 92, rides[ride].color, rides[ride].style, braking, steer > 0.4f ? 1 : steer < -0.4f ? -1 : 0);
     if (offroad && speed > 1000)
       for (int i = 0; i < 3; ++i) gameFrame.fillCircle(118 + i * 42 + random(-3, 4), 230 - random(0, 6), 4 + random(0, 3), themes[level].groundB);
     hud(now);
@@ -636,6 +491,7 @@ void placeTraffic(Car &c, float z) {
   c = {z, lanes[random(0, 3)], 0, maxSpeed * (0.32f + random(0, 20) / 100.0f),
        trafficColors[random(0, 4)], (uint8_t)(kind == 0 ? VAN : kind == 1 ? TRUCK : SEDAN), false};
   c.targetX = c.x;
+  c.cruise = c.speed;
 }
 
 void startStage() {
@@ -652,7 +508,7 @@ void startStage() {
     cars[i] = {playerDist() + 260 + i * 260, x, x, maxSpeed * (0.70f + i * 0.04f + level * 0.01f),
                rivalColors[i], (uint8_t)rivalStyles[i], true};
   }
-  for (int i = 0; i < trafficCount; ++i) placeTraffic(cars[rivalCount + i], playerDist() + 3000 + i * 2200);
+  for (int i = 0; i < trafficCount; ++i) placeTraffic(cars[rivalCount + i], playerDist() + 4000 + i * 6000);
   place = rank();
   lastFrame = millis();
   GameAudio::play(GameAudio::Click);
@@ -703,7 +559,7 @@ void step(float dt, uint8_t held, bool touching, uint16_t tx) {
   speed = constrain(speed, 0.0f, r.top * maxSpeed);
   position += speed * dt;
 
-  // Cars ahead: rivals weave around traffic; anyone you rear-end slows you down.
+  // Cars ahead: rivals weave around traffic; anyone you rear-end gets shoved along.
   for (int i = 0; i < carCount; ++i) {
     Car &c = cars[i];
     if (c.rival) {
@@ -722,18 +578,26 @@ void step(float dt, uint8_t held, bool touching, uint16_t tx) {
       if (pz > 0 && pz < 700 && fabsf(playerX - c.targetX) < 0.5f) c.targetX = playerX > 0 ? -0.6f : 0.6f;
       c.x += constrain(c.targetX - c.x, -dt, dt);
     }
+    else c.speed += (c.cruise - c.speed) * min(1.0f, dt * 0.6f);  // Traffic settles back to its own pace.
     c.z += c.speed * dt;
     const float dz = c.z - playerDist();
     if (dz > 0 && dz < 180 && fabsf(c.x - playerX) < 0.55f && speed > c.speed) {
-      speed = c.speed * 0.6f;
-      position = c.z - 180 - playerZ;
-      shake = 0.4f;
+      // Bump: the car you hit is shoved ahead and aside, and you lose only part
+      // of the difference in speed, so it pulls away instead of blocking you.
+      const float impact = speed - c.speed;
+      c.speed += impact * 0.8f;
+      speed -= impact * 0.4f;
+      c.x = constrain(c.x + (c.x >= playerX ? 0.3f : -0.3f), -1.3f, 1.3f);
+      if (c.rival) c.targetX = c.x;
+      c.z = playerDist() + 180;
+      shake = 0.25f;
       DamageLed::flash(millis());
-      GameAudio::play(GameAudio::Crash);
+      GameAudio::play(GameAudio::Hit);
     }
     // Traffic you've left behind reappears far up the road.
     if (!c.rival && dz < -1500) {
-      const float z = playerDist() + drawDist * segLen + random(0, 3000);
+      // Far enough ahead that it's too small to see appear.
+      const float z = playerDist() + 24000 + random(0, 10000);
       if (z < finishZ() - 1000) placeTraffic(c, z);
     }
   }

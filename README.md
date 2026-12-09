@@ -29,8 +29,14 @@ We added to it along the way:
 | **City Drive** | Race through a city at sunset, around curves and through traffic. Go over 75 mph and the police will chase you. |
 | **Road Trip Rally** | Race across five stages, from the beach to a neon city at night. Pass rival racers, dodge traffic and reach each checkpoint before the clock runs out. |
 | **Zombie Crash** | Pick a hero and a weapon, then fight through levels of zombies and a boss. |
+| **Chess** | Play white against the computer on Easy, Medium or Hard. Tap a piece, then tap where it goes. Undo takes back a move, and leaving keeps your game for later. |
+| **Cheese Chase** | A board game for 2–4 mice; each one is played by a person or the computer. Roll the die, grab cheese and build a silly chain-reaction machine. When it's finished, land on a TRAP space to drop a cage on mice standing on the striped spaces. First to 8 cheese wins. |
+| **Lantern Hollow** | A team game for 1–4 heroes (people or computer) against the monsters of a spooky little town. Walk villagers home, collect oil, planks and gears, and solve each monster's puzzle before fear takes over. |
+| **Tank Tumble** | Tanks on hills take turns firing shells: set the angle and power, watch the wind, and blast the hills apart. Spend your winnings in the shop between rounds. Play 2 players on one console, against the computer, or console-vs-console over Wi-Fi. |
 
-There's also a settings screen for turning sound on or off and setting the volume.
+The game list has more than one page: tap **NEXT** in the top corner to see the rest.
+
+There's also a settings screen for turning sound on or off, setting the volume and connecting to Wi-Fi (needed for Tank Tumble games between two consoles).
 
 ## The hardware
 
@@ -192,5 +198,6 @@ The more you describe, the better the result. Tell the assistant **what the game
 
 - Built with [PlatformIO](https://platformio.org/) and the Arduino framework for the ESP32.
 - Graphics are drawn to an off-screen 320×240 frame, and only the parts that changed are sent to the display, so animation stays smooth even over a slow connection.
+- Black Knight and Road Trip Rally use pre-rendered pixel art stored in flash. See [art/README.md](art/README.md) to change it or draw your own.
 - The same code runs on both the 2.8-inch (ILI9341) and 4-inch (ST7796S) boards; pick the matching build. [DISPLAY.md](DISPLAY.md) covers pins, wiring, battery sensing and performance.
 - Settings, the pet's state and game unlocks are saved in the ESP32's built-in flash memory, so they survive power-offs.
