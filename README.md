@@ -31,10 +31,12 @@ We added to it along the way:
 | **Zombie Crash** | Pick a hero and a weapon, then fight through levels of zombies and a boss. |
 | **Chess** | Play white against the computer on Easy, Medium or Hard. Tap a piece, then tap where it goes. Undo takes back a move, and leaving keeps your game for later. |
 | **Cheese Chase** | A board game for 2–4 mice; each one is played by a person or the computer. Roll the die, grab cheese and build a silly chain-reaction machine. When it's finished, land on a TRAP space to drop a cage on mice standing on the striped spaces. First to 8 cheese wins. |
+| **Lantern Hollow** | A team game for 1–4 heroes (people or computer) against the monsters of a spooky little town. Walk villagers home, collect oil, planks and gears, and solve each monster's puzzle before fear takes over. |
+| **Tank Tumble** | Tanks on hills take turns firing shells: set the angle and power, watch the wind, and blast the hills apart. Spend your winnings in the shop between rounds. Play 2 players on one console, against the computer, or console-vs-console over Wi-Fi. |
 
 The game list has more than one page: tap **NEXT** in the top corner to see the rest.
 
-There's also a settings screen for turning sound on or off and setting the volume.
+There's also a settings screen for turning sound on or off, setting the volume and connecting to Wi-Fi (needed for Tank Tumble games between two consoles).
 
 ## The hardware
 

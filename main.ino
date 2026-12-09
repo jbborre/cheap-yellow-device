@@ -60,14 +60,15 @@ struct TouchButton {
 
 #include "include/UiNavigation.h"
 
-enum GameState { HOME_MENU, GAME_LIST, SAUCER_PLAYING, SAUCER_RESULTS, YODA_PLAYING, CITY_DRIVING, ZOMBIE_CRASH, BLACK_KNIGHT, SETTINGS, ROAD_TRIP, CHESS, CHEESE_CHASE };
+enum GameState { HOME_MENU, GAME_LIST, SAUCER_PLAYING, SAUCER_RESULTS, YODA_PLAYING, CITY_DRIVING, ZOMBIE_CRASH, BLACK_KNIGHT, SETTINGS, ROAD_TRIP, CHESS, CHEESE_CHASE, LANTERN_HOLLOW, WIFI_SETTINGS, TANK_TUMBLE };
 GameState gameState = HOME_MENU;
 bool touchWasDown = false;
 const TouchButton settingsButton={5,5,36,30};
 const TouchButton settingsBackButton={8,6,60,25};
-const TouchButton soundToggleButton={55,75,210,42};
-const TouchButton volumeDownButton={45,145,62,44};
-const TouchButton volumeUpButton={213,145,62,44};
+const TouchButton soundToggleButton={55,40,210,40};
+const TouchButton volumeDownButton={45,102,62,40};
+const TouchButton volumeUpButton={213,102,62,40};
+const TouchButton wifiButton={55,156,210,40};
 
 void drawCentered(const char *text, int16_t y, uint8_t font, uint16_t color) {
   gameFrame.setTextFont(font);
@@ -285,6 +286,23 @@ void drawGameIcon(int game, int x, int y, uint32_t now) {
         gameFrame.fillRect(px-6-grow,y+6-grow,13+grow*2,3+grow*2,c);
       }
     }
+  } else if (game==8) {
+    // A little tank on a hill firing a shell.
+    gameFrame.fillCircle(x-2,y+14,14,rgb(73,146,36));
+    gameFrame.drawWideLine(x-3,y-1,x+6,y-7,2,rgb(182,182,170));
+    gameFrame.fillCircle(x-3,y,3,rgb(219,36,0));
+    gameFrame.fillRoundRect(x-10,y,15,4,1,rgb(219,36,0));
+    gameFrame.fillRoundRect(x-11,y+3,17,3,1,rgb(36,36,36));
+    gameFrame.fillCircle(x+11,y-9,2,rgb(255,219,0));
+  } else if (game==7) {
+    // A lantern glowing in the dark.
+    GameGfx::glow(x,y+1,12,rgb(255,182,0));
+    gameFrame.fillRect(x-1,y-10,3,3,rgb(73,73,85));
+    gameFrame.fillRoundRect(x-5,y-7,11,3,1,rgb(73,73,85));
+    gameFrame.fillRoundRect(x-4,y-4,9,11,2,rgb(255,219,0));
+    gameFrame.fillCircle(x,y+1,2,TFT_WHITE);
+    gameFrame.drawRect(x-4,y-4,9,11,rgb(73,73,85));
+    gameFrame.fillRoundRect(x-5,y+7,11,3,1,rgb(73,73,85));
   } else if (game==6) {
     // A mouse sneaking up on a cheese wedge.
     gameFrame.fillTriangle(x+1,y+5,x+13,y+5,x+13,y-4,rgb(255,219,0));
@@ -339,6 +357,8 @@ const GameEntry gameEntries[] = {
   {3,"ZOMBIE CRASH",GameGfx::rgb(219,36,0)},
   {5,"CHESS",GameGfx::rgb(0,219,170)},
   {6,"CHEESE CHASE",GameGfx::rgb(255,182,0)},
+  {7,"LANTERN HOLLOW",GameGfx::rgb(146,73,255)},
+  {8,"TANK TUMBLE",GameGfx::rgb(73,182,36)},
 };
 constexpr int gameCount=sizeof(gameEntries)/sizeof(gameEntries[0]);
 constexpr int gamesPerPage=5;
@@ -467,6 +487,8 @@ void touchCalibrate() {
 #include "include/RoadTrip.h"
 #include "include/Chess.h"
 #include "include/CheeseChase.h"
+#include "include/LanternHollow.h"
+#include "include/TankTumble.h"
 
 void launchGame(int index) {
   switch (index) {
@@ -477,8 +499,12 @@ void launchGame(int index) {
     case 4: beginZombieCrash(); break;
     case 5: beginChess(); break;
     case 6: beginCheeseChase(); break;
+    case 7: beginLanternHollow(); break;
+    case 8: beginTankTumble(); break;
   }
 }
+
+#include "include/WifiSettings.h"
 
 void saveSoundSettings() {
   Preferences prefs;
@@ -492,20 +518,24 @@ void drawSettings() {
   gameState=SETTINGS;
   gameFrame.fillSprite(COLOR_SKY);
   drawBackButton(settingsBackButton);
-  drawCentered("SETTINGS",35,4,COLOR_GOLD);
+  drawCentered("SETTINGS",8,4,COLOR_GOLD);
   drawMenuButton(soundToggleButton,GameAudio::enabled ? "SOUND: ON" : "SOUND: OFF",COLOR_PURPLE);
   drawMenuButton(volumeDownButton,"-",0x0357);
   drawMenuButton(volumeUpButton,"+",0x0357);
   char label[20];
   snprintf(label,sizeof(label),"%d%%",GameAudio::volumePercent());
-  drawCentered(label,151,4,COLOR_MINT);
-  drawCentered("VOLUME",124,2,TFT_WHITE);
+  drawCentered(label,106,4,COLOR_MINT);
+  drawCentered("VOLUME",86,2,TFT_WHITE);
   // Ten segments, one per 10% step.
   for (int i=0;i<10;++i) {
     const bool on=GameAudio::percent>=(i+1)*10;
-    gameFrame.fillRect(116+i*9,179,8,10,on ? COLOR_MINT : 0x2945);
+    gameFrame.fillRect(116+i*9,134,8,8,on ? COLOR_MINT : 0x2945);
   }
-  drawCentered("P0/P1: MOVE   P2: SELECT   P3: BACK",215,1,TFT_WHITE);
+  drawMenuButton(wifiButton,"WI-FI",0x0357);
+  char wifiStatus[48];
+  WifiSettings::statusText(wifiStatus,sizeof(wifiStatus));
+  drawCentered(wifiStatus,200,1,COLOR_MINT);
+  drawCentered("P0/P1: MOVE   P2: SELECT   P3: BACK",222,1,TFT_WHITE);
   UiNavigation::draw();
   gameFrame.pushSprite(0,0);
 }
@@ -513,6 +543,7 @@ void beginSettings() { GameAudio::stop(); drawSettings(); }
 void updateSettings(bool tapped,uint16_t x,uint16_t y) {
   if (!tapped) return;
   if (settingsBackButton.contains(x,y)) { drawHomeMenu(); return; }
+  if (wifiButton.contains(x,y)) { WifiSettings::open(); return; }
   if (soundToggleButton.contains(x,y)) GameAudio::setEnabled(!GameAudio::enabled);
   else if (volumeDownButton.contains(x,y)) GameAudio::setVolumePercent(GameAudio::percent-10);
   else if (volumeUpButton.contains(x,y)) GameAudio::setVolumePercent(GameAudio::percent+10);
@@ -524,7 +555,7 @@ void updateSettings(bool tapped,uint16_t x,uint16_t y) {
 
 // Translate physical menu presses into the same actions as touch selection.
 void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint16_t &y) {
-  const TouchButton *items[8] = {};
+  const TouchButton *items[48] = {};  // The Wi-Fi keyboard has 45 keys.
   const TouchButton *back = nullptr;
   int count = 0, context = (int)gameState * 16;
   // On the home screen P2 selects on release, and is cancelled if other buttons
@@ -540,7 +571,10 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
       items[count++]=&chooseGameButton; items[count++]=&settingsButton; break;
     case SETTINGS:
       items[count++]=&soundToggleButton; items[count++]=&volumeDownButton;
-      items[count++]=&volumeUpButton; back=&settingsBackButton; break;
+      items[count++]=&volumeUpButton; items[count++]=&wifiButton; back=&settingsBackButton; break;
+    case WIFI_SETTINGS:
+      context+=(int)WifiSettings::screen;
+      count=WifiSettings::navItems(items); back=&WifiSettings::backBtn; break;
     case GAME_LIST:
       context+=gameListPage;
       for (int i=0;i<gamesOnPage();++i) items[count++]=&gameCards[i];
@@ -554,6 +588,12 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
         back=&Chess::exitButton;
       }
       break;
+    case TANK_TUMBLE:
+      context+=(int)TankTumble::stage;
+      count=TankTumble::navItems(items); back=TankTumble::backButton(); break;
+    case LANTERN_HOLLOW:
+      context+=(int)LanternHollow::mode;
+      count=LanternHollow::navItems(items); back=LanternHollow::backButton(); break;
     case CHEESE_CHASE:
       context+=(int)CheeseChase::phase;
       count=CheeseChase::navItems(items); back=CheeseChase::backButton(); break;
@@ -607,6 +647,7 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
   if (redraw) {
     if (gameState==HOME_MENU) drawHomeMenu();
     else if (gameState==SETTINGS) drawSettings();
+    else if (gameState==WIFI_SETTINGS) WifiSettings::render();
     else if (gameState==GAME_LIST) drawGameList(millis());
     else if (gameState==SAUCER_RESULTS) SpaceSaucer::showResults(false);
     else if (gameState==YODA_PLAYING) BabyYoda::render(millis());
@@ -616,6 +657,8 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
     else if (gameState==ROAD_TRIP) RoadTrip::render();
     else if (gameState==CHESS) Chess::render();
     else if (gameState==CHEESE_CHASE) CheeseChase::render();
+    else if (gameState==LANTERN_HOLLOW) LanternHollow::render();
+    else if (gameState==TANK_TUMBLE) TankTumble::render();
   }
   const TouchButton *activate=(pressed & 8) ? back : (pressed & 4) ? UiNavigation::target : nullptr;
   if (activate) {
@@ -667,6 +710,7 @@ void sleepFromBootButton() {
   ZombieCrash::lastFrame += pausedFor;
   BlackKnight::lastFrame += pausedFor;
   RoadTrip::lastFrame += pausedFor;
+  TankTumble::pause(pausedFor);
   // A finger left on the screen must not become a new tap on waking.
   touchWasDown = touch.touched();
   if (error != ESP_OK) Serial.printf("Sleep failed: %s\n", esp_err_to_name(error));
@@ -726,6 +770,9 @@ void setup() {
   BatteryStatus::begin();
   BabyYoda::load();
   drawHomeMenu();
+  // After the first frame, so the renderer's buffers are allocated before Wi-Fi.
+  Serial.printf("Free heap before Wi-Fi: %u\n", (unsigned)ESP.getFreeHeap());
+  WifiSettings::begin();
   Serial.println("Home menu ready");
 }
 
@@ -757,6 +804,8 @@ void loop() {
     } else secretHeldSince = 0;
     if (tapped && settingsButton.contains(x,y)) beginSettings();
     else if (tapped && chooseGameButton.contains(x, y)) { gameListPage = 0; drawGameList(); }
+  } else if (gameState == WIFI_SETTINGS) {
+    WifiSettings::update(now, tapped, x, y);
   } else if (gameState == SETTINGS) {
     updateSettings(tapped,x,y);
   } else if (gameState == GAME_LIST) {
@@ -780,6 +829,10 @@ void loop() {
     RoadTrip::update(now, touching, tapped, x, y, ExpanderButtons::held);
   } else if (gameState == BLACK_KNIGHT) {
     updateBlackKnight(now, tapped, x, y, ExpanderButtons::held, ExpanderButtons::pressed);
+  } else if (gameState == TANK_TUMBLE) {
+    TankTumble::update(now, touching, tapped, x, y, ExpanderButtons::held, ExpanderButtons::pressed);
+  } else if (gameState == LANTERN_HOLLOW) {
+    LanternHollow::update(now, tapped, x, y);
   } else if (gameState == CHEESE_CHASE) {
     CheeseChase::update(now, tapped, x, y);
   } else if (gameState == CHESS) {
@@ -791,6 +844,7 @@ void loop() {
   }
 
   BabyYoda::tick(millis());
+  WifiSettings::tick(millis());
   GameAudio::engine(gameState==CITY_DRIVING && !CityDrive::finished && !CityDrive::choosing ? CityDrive::speed
                     : gameState==ROAD_TRIP && RoadTrip::engineOn() ? RoadTrip::engineSpeed() : 0);
   GameAudio::update(millis());
