@@ -56,11 +56,11 @@ struct TouchButton {
   bool contains(uint16_t tx, uint16_t ty) const {
     return tx >= x && tx < x + w && ty >= y && ty < y + h;
   }
-} chooseGameButton, saucerMenuButton, yodaMenuButton, driveMenuButton, roadTripMenuButton, zombieMenuButton, backButton;
+} chooseGameButton, backButton, pageButton, gameCards[5];
 
 #include "include/UiNavigation.h"
 
-enum GameState { HOME_MENU, GAME_LIST, SAUCER_PLAYING, SAUCER_RESULTS, YODA_PLAYING, CITY_DRIVING, ZOMBIE_CRASH, BLACK_KNIGHT, SETTINGS, ROAD_TRIP };
+enum GameState { HOME_MENU, GAME_LIST, SAUCER_PLAYING, SAUCER_RESULTS, YODA_PLAYING, CITY_DRIVING, ZOMBIE_CRASH, BLACK_KNIGHT, SETTINGS, ROAD_TRIP, CHESS, CHEESE_CHASE };
 GameState gameState = HOME_MENU;
 bool touchWasDown = false;
 const TouchButton settingsButton={5,5,36,30};
@@ -273,6 +273,26 @@ void drawGameIcon(int game, int x, int y, uint32_t now) {
     gameFrame.fillRect(x-5,y-6,10,4,rgb(146,219,255));
     gameFrame.fillCircle(x-7,y+7,3,TFT_BLACK);
     gameFrame.fillCircle(x+7,y+7,3,TFT_BLACK);
+  } else if (game==5) {
+    // A white pawn facing a black one.
+    for (int side=0;side<2;++side) {
+      const int px=x-6+side*12;
+      const uint16_t fill=side ? rgb(36,36,36) : TFT_WHITE, edge=side ? TFT_WHITE : TFT_BLACK;
+      for (int grow=1;grow>=0;--grow) {
+        const uint16_t c=grow ? edge : fill;
+        gameFrame.fillCircle(px,y-4,3+grow,c);
+        gameFrame.fillTriangle(px,y-3-grow,px-5-grow,y+6+grow,px+5+grow,y+6+grow,c);
+        gameFrame.fillRect(px-6-grow,y+6-grow,13+grow*2,3+grow*2,c);
+      }
+    }
+  } else if (game==6) {
+    // A mouse sneaking up on a cheese wedge.
+    gameFrame.fillTriangle(x+1,y+5,x+13,y+5,x+13,y-4,rgb(255,219,0));
+    gameFrame.fillCircle(x+9,y+2,1,rgb(219,146,0));
+    gameFrame.drawLine(x-8,y+4,x-13,y,rgb(255,146,170));
+    gameFrame.fillEllipse(x-4,y+3,6,4,rgb(182,182,170));
+    gameFrame.fillCircle(x-2,y-2,2,rgb(255,182,170));
+    gameFrame.drawPixel(x-1,y+2,TFT_BLACK);
   } else if (game==4) {
     // A road running to the horizon with a checkered flag.
     gameFrame.fillTriangle(x-14,y+10,x+14,y+10,x,y-8,rgb(109,109,109));
@@ -309,6 +329,32 @@ void drawGameCard(const TouchButton &b, int game, const char *label, uint16_t ac
   gameFrame.fillTriangle(cx,b.y+b.h/2-6,cx+7,b.y+b.h/2,cx,b.y+b.h/2+6,accent);
 }
 
+// Five cards fit on a page; more games spill onto further pages.
+struct GameEntry { uint8_t icon; const char *label; uint16_t accent; };
+const GameEntry gameEntries[] = {
+  {0,"SPACE SAUCER",COLOR_PURPLE},
+  {1,"BABY YODA",GameGfx::rgb(73,182,85)},
+  {2,"CITY DRIVE",GameGfx::rgb(255,146,0)},
+  {4,"ROAD TRIP RALLY",GameGfx::rgb(0,182,255)},
+  {3,"ZOMBIE CRASH",GameGfx::rgb(219,36,0)},
+  {5,"CHESS",GameGfx::rgb(0,219,170)},
+  {6,"CHEESE CHASE",GameGfx::rgb(255,182,0)},
+};
+constexpr int gameCount=sizeof(gameEntries)/sizeof(gameEntries[0]);
+constexpr int gamesPerPage=5;
+constexpr int gamePages=(gameCount+gamesPerPage-1)/gamesPerPage;
+int gameListPage=0;
+int gamesOnPage() { return min(gamesPerPage,gameCount-gameListPage*gamesPerPage); }
+
+// NEXT steps forward; on the last page the button reads PREV and wraps back.
+void drawPageButton(const TouchButton &b) {
+  const bool last=gameListPage==gamePages-1;
+  gameFrame.fillRoundRect(b.x,b.y,b.w,b.h,8,COLOR_PURPLE);
+  gameFrame.drawRoundRect(b.x,b.y,b.w,b.h,8,TFT_WHITE);
+  gameFrame.setTextColor(TFT_WHITE,COLOR_PURPLE);
+  gameFrame.drawCentreString(last ? "< PREV" : "NEXT >",b.x+b.w/2,b.y+5,2);
+}
+
 void drawGameList(uint32_t now) {
   using GameGfx::rgb;
   gameState = GAME_LIST;
@@ -321,11 +367,12 @@ void drawGameList(uint32_t now) {
   drawTitle("PICK A GAME", 26, COLOR_GOLD, rgb(146,36,0));
   gameFrame.setFreeFont(NULL);
   drawLabelPill("WHAT DO YOU WANT TO PLAY?",50,TFT_WHITE,COLOR_PINK);
-  drawGameCard(saucerMenuButton,0,"SPACE SAUCER",COLOR_PURPLE,now);
-  drawGameCard(yodaMenuButton,1,"BABY YODA",rgb(73,182,85),now);
-  drawGameCard(driveMenuButton,2,"CITY DRIVE",rgb(255,146,0),now);
-  drawGameCard(roadTripMenuButton,4,"ROAD TRIP RALLY",rgb(0,182,255),now);
-  drawGameCard(zombieMenuButton,3,"ZOMBIE CRASH",rgb(219,36,0),now);
+  if (gameListPage>=gamePages) gameListPage=0;
+  for (int i=0;i<gamesOnPage();++i) {
+    const GameEntry &g=gameEntries[gameListPage*gamesPerPage+i];
+    drawGameCard(gameCards[i],g.icon,g.label,g.accent,now);
+  }
+  if (gamePages>1) drawPageButton(pageButton);
   UiNavigation::draw();
   gameFrame.pushSprite(0,0);
 }
@@ -418,6 +465,20 @@ void touchCalibrate() {
 #include "include/BabyYoda.h"
 #include "include/BlackKnight.h"
 #include "include/RoadTrip.h"
+#include "include/Chess.h"
+#include "include/CheeseChase.h"
+
+void launchGame(int index) {
+  switch (index) {
+    case 0: beginSpaceSaucer(); break;
+    case 1: beginYodaGame(); break;
+    case 2: beginCityDrive(); break;
+    case 3: beginRoadTrip(); break;
+    case 4: beginZombieCrash(); break;
+    case 5: beginChess(); break;
+    case 6: beginCheeseChase(); break;
+  }
+}
 
 void saveSoundSettings() {
   Preferences prefs;
@@ -481,9 +542,21 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
       items[count++]=&soundToggleButton; items[count++]=&volumeDownButton;
       items[count++]=&volumeUpButton; back=&settingsBackButton; break;
     case GAME_LIST:
-      items[count++]=&saucerMenuButton; items[count++]=&yodaMenuButton;
-      items[count++]=&driveMenuButton; items[count++]=&roadTripMenuButton; items[count++]=&zombieMenuButton;
+      context+=gameListPage;
+      for (int i=0;i<gamesOnPage();++i) items[count++]=&gameCards[i];
+      if (gamePages>1) items[count++]=&pageButton;
       back=&backButton; break;
+    case CHESS:
+      // While playing, Chess reads the buttons itself to walk the board.
+      context+=(int)Chess::stage;
+      if (Chess::stage==Chess::SELECT) {
+        for (int i=0;i<3;++i) items[count++]=&Chess::levelCards[i];
+        back=&Chess::exitButton;
+      }
+      break;
+    case CHEESE_CHASE:
+      context+=(int)CheeseChase::phase;
+      count=CheeseChase::navItems(items); back=CheeseChase::backButton(); break;
     case SAUCER_RESULTS:
       items[count++]=&SpaceSaucer::againButton; items[count++]=&SpaceSaucer::menuButton;
       back=&SpaceSaucer::menuButton; break;
@@ -541,6 +614,8 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
     else if (gameState==ZOMBIE_CRASH) ZombieCrash::render(false,0,0,0);
     else if (gameState==BLACK_KNIGHT) BlackKnight::render();
     else if (gameState==ROAD_TRIP) RoadTrip::render();
+    else if (gameState==CHESS) Chess::render();
+    else if (gameState==CHEESE_CHASE) CheeseChase::render();
   }
   const TouchButton *activate=(pressed & 8) ? back : (pressed & 4) ? UiNavigation::target : nullptr;
   if (activate) {
@@ -632,12 +707,9 @@ void setup() {
   ExpanderButtons::begin();
   randomSeed(micros());
   chooseGameButton = {(int16_t)((GameDisplay::width - 190) / 2), 181, 190, 48};
-  saucerMenuButton = {20, 78, 280, 29};
-  yodaMenuButton = {20, 110, 280, 29};
-  driveMenuButton = {20, 142, 280, 29};
-  roadTripMenuButton = {20, 174, 280, 29};
-  zombieMenuButton = {20, 206, 280, 29};
+  for (int i = 0; i < gamesPerPage; ++i) gameCards[i] = {20, (int16_t)(78 + i * 32), 280, 29};
   backButton = {8, 6, 60, 25};
+  pageButton = {252, 6, 60, 25};
   Serial.println("Checking touch calibration");
   touchCalibrate();
   DamageLed::begin();
@@ -684,17 +756,20 @@ void loop() {
       else if (now - secretHeldSince >= 3000) { secretHeldSince = 0; beginBlackKnight(); }
     } else secretHeldSince = 0;
     if (tapped && settingsButton.contains(x,y)) beginSettings();
-    else if (tapped && chooseGameButton.contains(x, y)) drawGameList();
+    else if (tapped && chooseGameButton.contains(x, y)) { gameListPage = 0; drawGameList(); }
   } else if (gameState == SETTINGS) {
     updateSettings(tapped,x,y);
   } else if (gameState == GAME_LIST) {
     if (now - lastMenuFrame >= 80) drawGameList(now);
     if (tapped && backButton.contains(x, y)) drawHomeMenu();
-    else if (tapped && saucerMenuButton.contains(x, y)) beginSpaceSaucer();
-    else if (tapped && yodaMenuButton.contains(x, y)) beginYodaGame();
-    else if (tapped && driveMenuButton.contains(x, y)) beginCityDrive();
-    else if (tapped && roadTripMenuButton.contains(x, y)) beginRoadTrip();
-    else if (tapped && zombieMenuButton.contains(x, y)) beginZombieCrash();
+    else if (tapped && gamePages > 1 && pageButton.contains(x, y)) {
+      gameListPage = (gameListPage + 1) % gamePages;
+      GameAudio::play(GameAudio::Click);
+      drawGameList(now);
+    } else if (tapped) {
+      for (int i = 0; i < gamesOnPage(); ++i)
+        if (gameCards[i].contains(x, y)) { launchGame(gameListPage * gamesPerPage + i); break; }
+    }
   } else if (gameState == SAUCER_RESULTS) {
     SpaceSaucer::updateResults(touching, tapped, x, y);
   } else if (gameState == SAUCER_PLAYING) {
@@ -705,6 +780,10 @@ void loop() {
     RoadTrip::update(now, touching, tapped, x, y, ExpanderButtons::held);
   } else if (gameState == BLACK_KNIGHT) {
     updateBlackKnight(now, tapped, x, y, ExpanderButtons::held, ExpanderButtons::pressed);
+  } else if (gameState == CHEESE_CHASE) {
+    CheeseChase::update(now, tapped, x, y);
+  } else if (gameState == CHESS) {
+    Chess::update(now, tapped, x, y, ExpanderButtons::pressed);
   } else if (gameState == ZOMBIE_CRASH) {
     updateZombieCrash(now, touching, tapped, x, y, ExpanderButtons::held, ExpanderButtons::pressed);
   } else {

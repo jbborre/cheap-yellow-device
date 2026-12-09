@@ -10,6 +10,8 @@
 // then a boss waits at the end. Everyone fights on one walking plane.
 // Level 1: pirates and Davy Jones on a shipwreck.
 // Level 2: crowbar thugs and Brock on a run-down city street.
+// Landing hits fills a super meter; pressing P2 and P3 together then fires
+// the hero's own super move.
 namespace BlackKnight {
 using GameGfx::rgb;
 enum Stage { SELECT, ACTIVE, VICTORY, DEFEAT };
@@ -22,6 +24,12 @@ const HeroStats heroes[3] = {
   {"ECLIPSE",      10, 86, 30, 40, 0.26f, 0.44f},
   {"SPADE",         8, 100, 28, 44, 0.20f, 0.36f}, // Fastest karate.
 };
+// Supers: the Black Knight sends a sword shockwave along the floor, Eclipse
+// blacks out the sun and stuns everyone nearby, and Spade dashes through
+// enemies with a flurry of kicks.
+const char *const superNames[3] = {"DARK CLEAVE", "TOTAL ECLIPSE", "ACE FLURRY"};
+constexpr float superNeed = 6;        // Landed hits to fill the meter.
+constexpr float comboWindow = 0.07f;  // P2 and P3 count as together within this.
 const TouchButton heroCards[3] = {{5,38,100,198},{110,38,100,198},{215,38,100,198}};
 const TouchButton exitButton = {5, 4, 52, 26};
 const TouchButton retryButton = {40, 158, 112, 38};
@@ -49,6 +57,11 @@ float camera = 0, shake = 0, banner = 0, goTimer = 0, endTimer = 0;
 int kos = 0;
 // Button presses last one loop; hold them until the next 30 fps game step.
 uint8_t pendingPresses = 0;
+
+float superMeter = 0, superTime = 0, superX = 0, superBanner = 0, bufferTime = 0;
+int superDir = 1;
+uint8_t attackBuffer = 0;           // P2/P3 presses waiting to see if both come.
+bool superHit[maxEnemies], superHitBoss = false;  // Each super hits a foe once.
 
 struct Player {
   float x; int facing, hp; float immunity, attackAnim, cooldown, walk; int attackKind; bool moving;
@@ -274,11 +287,13 @@ void renderSelect() {
     drawHero(i, cx, b.y + 88, 1, 0, IDLE, 1.15f);
     gameFrame.setTextColor(TFT_WHITE);
     gameFrame.drawCentreString(h.name, cx, b.y + 96, 2);
-    statBar(b.x + 8, b.y + 118, "HEALTH", h.health, 12, rgb(255,36,85), b.w - 16);
-    statBar(b.x + 8, b.y + 138, "SPEED", h.speed, 100, rgb(0,219,255), b.w - 16);
-    statBar(b.x + 8, b.y + 158, "REACH", h.punchReach, 40, rgb(255,182,0), b.w - 16);
+    statBar(b.x + 8, b.y + 115, "HEALTH", h.health, 12, rgb(255,36,85), b.w - 16);
+    statBar(b.x + 8, b.y + 132, "SPEED", h.speed, 100, rgb(0,219,255), b.w - 16);
+    statBar(b.x + 8, b.y + 149, "REACH", h.punchReach, 40, rgb(255,182,0), b.w - 16);
+    gameFrame.setTextColor(rgb(219,109,255));
+    gameFrame.drawCentreString(superNames[i], cx, b.y + 172, 1);
     gameFrame.setTextColor(rgb(255,219,85));
-    gameFrame.drawCentreString("TAP TO FIGHT", cx, b.y + 182, 1);
+    gameFrame.drawCentreString("TAP TO FIGHT", cx, b.y + 186, 1);
   }
   UiNavigation::draw();
   gameFrame.pushSprite(0, 0);
@@ -291,6 +306,11 @@ void hud() {
   gameFrame.drawString(h.name, 64, 4, 1);
   for (int i = 0; i < h.health; ++i)
     gameFrame.fillRect(64 + i * 9, 15, 7, 9, i < player.hp ? rgb(255,36,85) : rgb(73,36,36));
+  // Super meter under the hearts; it flashes once the super is ready.
+  const bool ready = superMeter >= superNeed;
+  gameFrame.fillRect(64, 26, 106, 4, rgb(36,0,73));
+  gameFrame.fillRect(64, 26, (int)(106 * superMeter / superNeed), 4,
+                     ready ? ((millis() / 150) % 2 ? rgb(255,219,0) : TFT_WHITE) : rgb(182,73,255));
   if (boss.active) {
     gameFrame.setTextColor(level ? rgb(255,109,109) : rgb(146,255,255));
     gameFrame.drawRightString(level ? "BROCK" : "DAVY JONES", 314, 4, 1);
@@ -304,6 +324,50 @@ void hud() {
     gameFrame.drawRightString(level ? "CITY STREETS" : "SHIPWRECK", 314, 4, 1);
     gameFrame.drawRightString(text, 314, 16, 1);
   }
+}
+
+// A spade suit, used for Spade's super.
+void spadeMark(int x, int y, int r, uint16_t c) {
+  gameFrame.fillCircle(x - r / 2, y, r / 2 + 1, c);
+  gameFrame.fillCircle(x + r / 2, y, r / 2 + 1, c);
+  gameFrame.fillTriangle(x - r, y - 1, x + r, y - 1, x, y - r - r / 2, c);
+  gameFrame.fillTriangle(x, y, x - r / 2, y + r + 1, x + r / 2, y + r + 1, c);
+}
+
+// Super effects drawn behind the hero.
+void drawSuperBehind(int cam, uint32_t now) {
+  if (superTime <= 0) return;
+  const int px = (int)player.x - cam;
+  if (hero == ECLIPSE) {
+    // A black sun with a blazing corona above the hero, and a shadow ring
+    // racing out along the floor.
+    const int sy = 76;
+    GameGfx::glow(px, sy, 34, rgb(255,219,0));
+    gameFrame.drawCircle(px, sy, 19, rgb(255,255,170));
+    gameFrame.fillCircle(px, sy, 17, TFT_BLACK);
+    const int r = (int)((1.0f - superTime) * 260) + 12;
+    gameFrame.drawEllipse(px, floorY, r, r / 6 + 2, rgb(219,109,255));
+    gameFrame.drawEllipse(px, floorY, r + 2, r / 6 + 3, rgb(255,219,0));
+  } else if (hero == SPADE) {
+    // Speed lines and fading spades trailing the dash.
+    for (int i = 0; i < 5; ++i)
+      gameFrame.drawFastHLine(px - superDir * (20 + i * 9) - (superDir > 0 ? 24 : 0), floorY - 10 - i * 9, 24, rgb(219,219,219));
+    for (int i = 1; i <= 3; ++i)
+      spadeMark(px - superDir * i * 18, floorY - 30 - (int)(sinf(now / 60.0f + i) * 6), 7 - i, i == 1 ? rgb(255,36,85) : rgb(146,0,36));
+  }
+}
+
+// Super effects drawn over everyone.
+void drawSuperFront(int cam, uint32_t now) {
+  if (superTime <= 0 || hero != KNIGHT) return;
+  // Dark Cleave: a tall crescent of purple sword energy sliding along the deck.
+  const int x = (int)superX - cam, y = floorY - 30;
+  GameGfx::glow(x, y, 34, rgb(146,0,255));
+  for (int k = 0; k < 4; ++k)
+    gameFrame.drawEllipse(x - superDir * k * 3, y, 9 - k * 2, 32 - k * 3,
+                          k == 0 ? TFT_WHITE : k == 1 ? rgb(219,146,255) : rgb(146,36,255));
+  for (int i = 0; i < 4; ++i)
+    gameFrame.fillRect(x - superDir * (14 + i * 10), floorY - 4 - (int)((now / 30 + i * 7) % 12), 3, 3, rgb(182,109,255));
 }
 
 void renderLevel(uint32_t now) {
@@ -326,6 +390,8 @@ void renderLevel(uint32_t now) {
     for (int i = 0; i < 6; ++i)
       gameFrame.fillRect(cx - 40 + i * 16, floorY - 10 - (int)(boss.slamFx * 60 * ((i % 3) + 1)), 4, 4, rgb(182,146,73));
   }
+  // Total Eclipse: the street goes dark while the fighters stay lit.
+  if (hero == ECLIPSE && superTime > 0) GameGfx::darkenRect(0, 32, 320, 208);
   if (boss.active && (boss.dying <= 0 || (now / 80) % 2)) {
     if (level) drawBrock((int)boss.x - cam, now);
     else drawBoss((int)boss.x - cam);
@@ -334,10 +400,12 @@ void renderLevel(uint32_t now) {
     if (e.active && (e.dying <= 0 || (now / 60) % 2)) {
       drawEnemy(e, (int)e.x - cam);
     }
-  if (player.immunity <= 0 || (now / 70) % 2) {
+  drawSuperBehind(cam, now);
+  if (player.immunity <= 0 || superTime > 0 || (now / 70) % 2) {
     const Pose pose = player.attackAnim > 0 ? (player.attackKind ? KICK : PUNCH) : IDLE;
     drawHero(hero, (int)player.x - cam, floorY, player.facing, player.walk, pose, 1.0f, player.moving);
   }
+  drawSuperFront(cam, now);
   for (const Spark &s : sparks) {
     if (s.t <= 0) continue;
     const int x = (int)s.x - cam, y = (int)s.y, r = 4 + (int)((0.15f - s.t) * 60);
@@ -351,6 +419,14 @@ void renderLevel(uint32_t now) {
     gameFrame.setTextColor(TFT_WHITE);
     const char *text = boss.active ? (level ? "BROCK STEPS OUT OF THE ALLEY!" : "DAVY JONES RISES FROM THE DEEP!")
                      : level ? "LEVEL 2: CITY STREETS" : "P0/P1 MOVE  P2 PUNCH  P3 KICK";
+    gameFrame.drawCentreString(text, 160, 46, 2);
+  } else if (superBanner > 0) {
+    gameFrame.fillRoundRect(30, 40, 260, 24, 8, rgb(36,0,73));
+    gameFrame.drawRoundRect(30, 40, 260, 24, 8, rgb(219,109,255));
+    gameFrame.setTextColor(rgb(255,219,0));
+    char text[40];
+    if (superTime > 0) snprintf(text, sizeof(text), "%s!", superNames[hero]);
+    else snprintf(text, sizeof(text), "SUPER READY: P2 + P3 TOGETHER");
     gameFrame.drawCentreString(text, 160, 46, 2);
   } else if (!waveActive && !boss.active && goTimer > 0 && (now / 250) % 2) {
     gameFrame.setTextColor(rgb(255,219,0));
@@ -419,6 +495,8 @@ void startFight(int chosen, int lvl) {
   wave = spawned = 0; waveActive = false; spawnTimer = 0;
   lastFrame = millis();
   pendingPresses = 0;
+  superMeter = superTime = superBanner = bufferTime = 0;
+  attackBuffer = 0;
 }
 
 void spawnEnemy() {
@@ -467,8 +545,82 @@ void attack(bool kick) {
     const float dx = (boss.x - player.x) * player.facing;
     if (dx > -8 && dx < reach + 14) { hitBoss(kick); landed = true; }
   }
-  if (landed) GameAudio::play(GameAudio::Hit);
+  if (landed) {
+    GameAudio::play(GameAudio::Hit);
+    if (superMeter < superNeed && ++superMeter >= superNeed) superBanner = 2.0f;
+  }
   else GameAudio::play(hero == KNIGHT && !kick ? GameAudio::Sword : GameAudio::Click);
+}
+
+// Super hits land once per foe and deal extra damage.
+void superStrikeEnemy(int i, int damage) {
+  Enemy &e = enemies[i];
+  if (superHit[i] || !e.active || e.dying > 0) return;
+  superHit[i] = true;
+  for (int k = 0; k < damage && e.dying <= 0; ++k) hitEnemy(e, true);
+}
+
+void superStrikeBoss(int damage) {
+  if (superHitBoss || !boss.active || boss.dying > 0) return;
+  superHitBoss = true;
+  for (int k = 0; k < damage; ++k) hitBoss(true);
+}
+
+void startSuper() {
+  superMeter = 0;
+  superDir = player.facing;
+  superX = player.x;
+  superHitBoss = false;
+  for (bool &h : superHit) h = false;
+  superBanner = 1.2f;
+  player.attackKind = hero != KNIGHT;
+  if (hero == KNIGHT) {
+    superTime = 0.75f;
+    player.attackAnim = 0.3f;
+    player.cooldown = 0.35f;
+    GameAudio::play(GameAudio::Sword);
+  } else if (hero == ECLIPSE) {
+    // Everyone near is hurt and left stunned in the dark.
+    superTime = 1.0f;
+    player.attackAnim = 0.3f;
+    player.cooldown = 0.4f;
+    player.immunity = max(player.immunity, 1.0f);
+    shake = 0.3f;
+    for (int i = 0; i < maxEnemies; ++i) {
+      Enemy &e = enemies[i];
+      if (!e.active || e.dying > 0 || fabsf(e.x - player.x) > 170) continue;
+      superStrikeEnemy(i, 1);
+      if (e.dying <= 0) { e.stun = 2.5f; e.windup = 0; }
+    }
+    if (boss.active && fabsf(boss.x - player.x) < 170) superStrikeBoss(2);
+    GameAudio::play(GameAudio::Crash);
+  } else {
+    // Spade dashes forward, invincible, kicking everything on the way.
+    superTime = 0.45f;
+    player.attackAnim = 0.45f;
+    player.cooldown = 0.5f;
+    player.immunity = max(player.immunity, 0.6f);
+    GameAudio::play(GameAudio::Shot);
+  }
+}
+
+void updateSuper(float dt, float minX, float maxX) {
+  if (superTime <= 0) return;
+  superTime = max(0.0f, superTime - dt);
+  if (hero == KNIGHT) {
+    superX += superDir * 380 * dt;
+    for (int i = 0; i < maxEnemies; ++i)
+      if (fabsf(enemies[i].x - superX) < 20) superStrikeEnemy(i, 2);
+    if (boss.lift < 30 && fabsf(boss.x - superX) < 26) superStrikeBoss(2);
+    if (superX < camera - 40 || superX > camera + 360) superTime = 0;
+  } else if (hero == SPADE) {
+    player.facing = superDir;
+    player.x = constrain(player.x + superDir * 340 * dt, minX, maxX);
+    player.walk += dt * 30;
+    for (int i = 0; i < maxEnemies; ++i)
+      if (fabsf(enemies[i].x - player.x) < 26) superStrikeEnemy(i, 2);
+    if (boss.lift < 20 && fabsf(boss.x - player.x) < 32) superStrikeBoss(2);
+  }
 }
 
 void updateEnemies(float dt) {
@@ -635,10 +787,23 @@ void step(float dt, uint8_t held, uint8_t pressed) {
   const float minX = locked ? camera + 12 : 12;
   const float maxX = waveActive ? camera + 308 : levelEnd - 20;
   player.x = constrain(player.x, minX, maxX);
-  if (player.cooldown <= 0) {
-    if (pressed & 4) attack(false);
-    else if (pressed & 8) attack(true);
+  // An attack press waits a moment for its partner: P2 and P3 together fire
+  // the super once the meter is full, otherwise it's a normal punch or kick.
+  if (pressed & 12) {
+    if (!attackBuffer) bufferTime = comboWindow;
+    attackBuffer |= pressed & 12;
   }
+  if (attackBuffer) {
+    bufferTime -= dt;
+    const bool both = (attackBuffer & 12) == 12 || (held & 12) == 12;
+    if (both && superMeter >= superNeed && superTime <= 0) { startSuper(); attackBuffer = 0; }
+    else if (both || bufferTime <= 0) {
+      if (player.cooldown <= 0 && superTime <= 0) attack(!(attackBuffer & 4));
+      attackBuffer = 0;
+    }
+  }
+  superBanner = max(0.0f, superBanner - dt);
+  updateSuper(dt, minX, maxX);
 
   // Waves lock the camera until every pirate in them is down.
   if (!waveActive && !boss.active && wave < waveCount && player.x >= waveAt[wave]) {

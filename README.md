@@ -29,6 +29,10 @@ We added to it along the way:
 | **City Drive** | Race through a city at sunset, around curves and through traffic. Go over 75 mph and the police will chase you. |
 | **Road Trip Rally** | Race across five stages, from the beach to a neon city at night. Pass rival racers, dodge traffic and reach each checkpoint before the clock runs out. |
 | **Zombie Crash** | Pick a hero and a weapon, then fight through levels of zombies and a boss. |
+| **Chess** | Play white against the computer on Easy, Medium or Hard. Tap a piece, then tap where it goes. Undo takes back a move, and leaving keeps your game for later. |
+| **Cheese Chase** | A board game for 2–4 mice; each one is played by a person or the computer. Roll the die, grab cheese and build a silly chain-reaction machine. When it's finished, land on a TRAP space to drop a cage on mice standing on the striped spaces. First to 8 cheese wins. |
+
+The game list has more than one page: tap **NEXT** in the top corner to see the rest.
 
 There's also a settings screen for turning sound on or off and setting the volume.
 
