@@ -1,6 +1,5 @@
 #pragma once
-#include <WiFi.h>
-#include <WiFiUdp.h>
+#include "NetLink.h"
 #include <stdarg.h>
 // Tank Tumble: two tanks on rolling hills take turns lobbing shells. Set the
 // barrel's angle and the shot's power, mind the wind, and blow the other tank
@@ -8,7 +7,8 @@
 // shop of special shells. First to win 3 rounds wins the match.
 //
 // Modes: two players taking turns on one console, against the computer, or
-// two consoles on the same Wi-Fi network (one hosts, the other joins).
+// two consoles (one hosts, the other joins) through the shared NetLink lobby:
+// NEARBY (direct, no router) or over the home Wi-Fi.
 // Networked consoles run the same simulation in fixed steps from a shared
 // seed, so only the shots and shop picks travel over the network.
 //
@@ -17,7 +17,7 @@
 namespace TankTumble {
 using GameGfx::rgb;
 
-enum Stage { MENU, HOST_LOBBY, JOIN_LOBBY, SHOP, PLAY, ROUND_OVER, MATCH_OVER };
+enum Stage { MENU, LOBBY, SHOP, PLAY, ROUND_OVER, MATCH_OVER };
 enum Mode { LOCAL, VS_CPU, NET };
 enum Kind : uint8_t { NORMAL, TRIPLE, BOUNCE, DRILL, MUD, CLUSTER };
 struct Weapon { const char *name, *info; uint16_t price; uint8_t pack, radius, damage; Kind kind; uint16_t color; };
@@ -33,7 +33,6 @@ const Weapon weapons[] = {
 constexpr int weaponCount = 7, shieldItem = 7, shopRows = 8, shieldPrice = 150, shieldHp = 60;
 constexpr int fieldTop = 24, groundBottom = 208, roundsToWin = 3, startMoney = 200;
 constexpr float dt = 1.0f / 120, gravity = 160, speedPerPower = 3.0f, windPush = 4.0f;
-constexpr uint16_t port = 4210;
 const char *const playerNames[2] = {"RED", "BLUE"};
 const uint16_t tankColors[2] = {rgb(219,36,0), rgb(0,109,255)};
 const char *const levelNames[3] = {"EASY", "MEDIUM", "HARD"};
@@ -65,63 +64,24 @@ uint32_t rng() { rngState ^= rngState << 13; rngState ^= rngState >> 17; rngStat
 int rngRange(int lo, int hi) { return lo + (int)(rng() % (uint32_t)(hi - lo + 1)); }
 
 // ---- Network ------------------------------------------------------------------------------
-WiFiUDP udp;
-bool udpOpen = false, joining = false, remoteReady = false, localReady = false, netLost = false;
-IPAddress peer, joinTarget;
+// Messages are short text, like "SHOT 45 70 2", carried by NetLink.
+bool remoteReady = false, localReady = false, netLost = false;
 const char *netLostText = "";
-uint32_t lastBeacon = 0, lastHeard = 0, lastPing = 0, lastJoin = 0, lastAimSent = 0;
-struct Found { IPAddress ip; char name[24]; uint32_t seen; };
-Found found[4];
-int foundCount = 0;
-// Reliable messages go out one at a time, in order, until acknowledged.
-struct Outgoing { int seq; char text[80]; };
-Outgoing outbox[6];
-int outCount = 0, outSeq = 0, inSeq = 0;
-uint32_t outSentAt = 0;
+uint32_t lastAimSent = 0;
 struct RemoteShop { int money; uint8_t ammo[weaponCount], shields; } remoteShop;
 bool remoteShot = false;
 int remoteAngle = 0, remotePower = 0, remoteWeapon = 0, sentAngle = -1, sentPower = -1, sentWeapon = -1;
-TouchButton foundButtons[4];
-
-void sendRaw(const IPAddress &to, const char *text) {
-  udp.beginPacket(to, port);
-  udp.write((const uint8_t *)text, strlen(text));
-  udp.endPacket();
-}
 
 void sendReliable(const char *format, ...) {
-  if (outCount >= 6) return;
-  Outgoing &o = outbox[outCount++];
-  o.seq = ++outSeq;
-  char payload[64];
+  char text[80];
   va_list args;
   va_start(args, format);
-  vsnprintf(payload, sizeof(payload), format, args);
+  vsnprintf(text, sizeof(text), format, args);
   va_end(args);
-  snprintf(o.text, sizeof(o.text), "TT1 R %d %s", o.seq, payload);
-  if (outCount == 1) { sendRaw(peer, o.text); outSentAt = millis(); }
+  NetLink::send(text, strlen(text) + 1);
 }
 
-bool openUdp() {
-  if (WiFi.status() != WL_CONNECTED) return false;
-  if (!udpOpen) udpOpen = udp.begin(port);
-  return udpOpen;
-}
-
-void closeNet() {
-  if (udpOpen && mode == NET && stage != HOST_LOBBY && stage != JOIN_LOBBY)
-    for (int i = 0; i < 3; ++i) sendRaw(peer, "TT1 BYE");
-  if (udpOpen) udp.stop();
-  udpOpen = false;
-  outCount = 0;
-  joining = false;
-}
-
-void deviceName(char *out, size_t size) {
-  uint8_t mac[6];
-  WiFi.macAddress(mac);
-  snprintf(out, size, "CONSOLE-%02X%02X", mac[4], mac[5]);
-}
+void closeNet() { NetLink::close(); }
 
 // ---- The world ------------------------------------------------------------------------------
 int restY(float x) {
@@ -427,9 +387,7 @@ const TouchButton menuBack = {8, 6, 60, 25};
 const TouchButton localButton = {40, 44, 240, 32};
 const TouchButton cpuButton = {40, 82, 170, 32};
 const TouchButton levelButton = {214, 82, 66, 32};
-const TouchButton hostButton = {40, 120, 240, 32};
-const TouchButton joinButton = {40, 158, 240, 32};
-const TouchButton cancelButton = {100, 200, 120, 30};
+const TouchButton consolesButton = {40, 120, 240, 32};
 TouchButton shopButtons[shopRows];
 const TouchButton doneButton = {220, 212, 96, 26};
 const TouchButton nextButton = {48, 152, 106, 32};
@@ -475,10 +433,8 @@ void startMatch(uint32_t now) {
     t.money = startMoney;
   }
   roundNum = 0;
-  outCount = 0; outSeq = 0; inSeq = 0;
   remoteReady = localReady = netLost = remoteShot = false;
   remoteShop = {startMoney, {0}, 0};
-  lastHeard = now;
   if (mode != NET) matchSeed = esp_random() | 1;
   enterShop(now);
 }
@@ -501,94 +457,21 @@ void handleReliable(const char *payload, uint32_t now) {
 }
 
 void pollNet(uint32_t now) {
-  if (!udpOpen) return;
-  char buf[128];
-  for (int guard = 0; guard < 8; ++guard) {
-    const int size = udp.parsePacket();
-    if (size <= 0) break;
-    const int n = udp.read(buf, sizeof(buf) - 1);
-    buf[max(0, n)] = 0;
-    const IPAddress from = udp.remoteIP();
-    if (strncmp(buf, "TT1 ", 4)) continue;
-    const char *msg = buf + 4;
-    if (!strncmp(msg, "HOST ", 5)) {
-      if (stage != JOIN_LOBBY || from == WiFi.localIP()) continue;
-      int slot = -1;
-      for (int i = 0; i < foundCount; ++i) if (found[i].ip == from) slot = i;
-      if (slot < 0 && foundCount < 4) slot = foundCount++;
-      if (slot >= 0) {
-        found[slot].ip = from; found[slot].seen = now;
-        strncpy(found[slot].name, msg + 5, sizeof(found[slot].name) - 1);
-        found[slot].name[sizeof(found[slot].name) - 1] = 0;
-      }
-      continue;
-    }
-    if (!strcmp(msg, "JOIN")) {
-      if (stage == HOST_LOBBY) {
-        peer = from; mode = NET; localPlayer = 0;
-        matchSeed = esp_random() | 1;
-        startMatch(now);
-      }
-      if (mode == NET && from == peer) {
-        char reply[32];
-        snprintf(reply, sizeof(reply), "TT1 WELCOME %lu", (unsigned long)matchSeed);
-        sendRaw(peer, reply);
-      }
-      continue;
-    }
-    unsigned long seed;
-    if (sscanf(msg, "WELCOME %lu", &seed) == 1) {
-      if (stage == JOIN_LOBBY && joining && from == joinTarget) {
-        peer = from; mode = NET; localPlayer = 1; matchSeed = seed;
-        GameAudio::play(GameAudio::Start);
-        startMatch(now);
-      }
-      continue;
-    }
-    if (mode != NET || from != peer) continue;
-    lastHeard = now;
-    int seq, a, b, c;
-    if (sscanf(msg, "ACK %d", &seq) == 1) {
-      if (outCount && outbox[0].seq == seq) {
-        for (int i = 1; i < outCount; ++i) outbox[i - 1] = outbox[i];
-        if (--outCount) { sendRaw(peer, outbox[0].text); outSentAt = now; }
-      }
-    } else if (sscanf(msg, "R %d %n", &seq, &a) >= 1) {
-      // In order only: a later message waits for the earlier one's resend.
-      if (seq <= inSeq + 1) {
-        char ack[24];
-        snprintf(ack, sizeof(ack), "TT1 ACK %d", seq);
-        sendRaw(peer, ack);
-      }
-      if (seq == inSeq + 1) {
-        inSeq = seq;
-        const char *payload = strchr(msg + 2, ' ');
-        if (payload) handleReliable(payload + 1, now);
-      }
-    } else if (sscanf(msg, "AIM %d %d %d", &a, &b, &c) == 3) {
+  if (mode != NET || stage == LOBBY) return;
+  NetLink::poll(now);
+  NetLink::Message m;
+  while (NetLink::receive(m)) {
+    char text[NetLink::maxPayload + 1];
+    memcpy(text, m.data, m.len);
+    text[m.len] = 0;
+    int a, b, c;
+    if (m.reliable) handleReliable(text, now);
+    else if (sscanf(text, "AIM %d %d %d", &a, &b, &c) == 3) {
       Tank &r = tanks[1 - localPlayer];
       if (stage == PLAY && !resolving && turn != localPlayer) { r.angle = a; r.power = b; r.weapon = c; }
-    } else if (!strcmp(msg, "BYE")) {
-      netLost = true; netLostText = "THE OTHER PLAYER LEFT";
     }
   }
-  if (outCount && now - outSentAt > 250) { sendRaw(peer, outbox[0].text); outSentAt = now; }
-  if (stage == HOST_LOBBY && now - lastBeacon > 1000) {
-    lastBeacon = now;
-    char name[24], text[40];
-    deviceName(name, sizeof(name));
-    snprintf(text, sizeof(text), "TT1 HOST %s", name);
-    sendRaw(WiFi.broadcastIP(), text);
-  }
-  if (stage == JOIN_LOBBY) {
-    for (int i = 0; i < foundCount; ++i)
-      if (now - found[i].seen > 4000) { found[i] = found[--foundCount]; --i; }
-    if (joining && now - lastJoin > 500) { lastJoin = now; sendRaw(joinTarget, "TT1 JOIN"); }
-  }
-  if (mode == NET && stage >= SHOP) {
-    if (now - lastPing > 1000) { lastPing = now; sendRaw(peer, "TT1 PING"); }
-    if (!netLost && now - lastHeard > 10000) { netLost = true; netLostText = "CONNECTION LOST"; }
-  }
+  if (NetLink::lost() && !netLost) { netLost = true; netLostText = NetLink::lostReason; }
 }
 
 // ---- Drawing -------------------------------------------------------------------------------------
@@ -725,44 +608,12 @@ void drawMenu(uint32_t now) {
   gameFrame.setFreeFont(FSSBO12);
   drawTitle("TANK TUMBLE", 12, rgb(255,219,0), rgb(146,36,0));
   gameFrame.setFreeFont(NULL);
-  const bool wifi = WiFi.status() == WL_CONNECTED;
   drawButton(localButton, "2 PLAYERS, 1 CONSOLE", rgb(0,109,170));
   drawButton(cpuButton, "VS COMPUTER", rgb(0,146,85));
   drawButton(levelButton, levelNames[level], level == 0 ? rgb(0,146,85) : level == 1 ? rgb(219,109,0) : rgb(182,0,0));
-  drawButton(hostButton, "HOST WI-FI GAME", rgb(146,36,170), wifi);
-  drawButton(joinButton, "JOIN WI-FI GAME", rgb(146,36,170), wifi);
-  gameFrame.setTextColor(wifi ? COLOR_MINT : rgb(255,219,170));
-  gameFrame.drawCentreString(wifi ? "BOTH CONSOLES MUST BE ON THE SAME WI-FI" : "FOR WI-FI GAMES, CONNECT IN SETTINGS > WI-FI", 160, 200, 1);
-  UiNavigation::draw();
-}
-
-void drawLobby(uint32_t now) {
-  bands(0, 0, 320, 240, rgb(36,0,85), rgb(0,0,36), 8);
-  gameFrame.setTextColor(COLOR_GOLD);
-  if (stage == HOST_LOBBY) {
-    gameFrame.drawCentreString("HOSTING A GAME", 160, 30, 4);
-    char line[48], name[24];
-    deviceName(name, sizeof(name));
-    gameFrame.setTextColor(TFT_WHITE);
-    gameFrame.drawCentreString((now / 500) % 2 ? "WAITING FOR A PLAYER..." : "WAITING FOR A PLAYER", 160, 80, 2);
-    snprintf(line, sizeof(line), "THIS CONSOLE IS %s", name);
-    gameFrame.drawCentreString(line, 160, 110, 2);
-    gameFrame.setTextColor(rgb(182,182,219));
-    gameFrame.drawCentreString("ON THE OTHER CONSOLE: TANK TUMBLE > JOIN", 160, 140, 1);
-  } else {
-    gameFrame.drawCentreString("JOIN A GAME", 160, 10, 4);
-    if (!foundCount) {
-      gameFrame.setTextColor(TFT_WHITE);
-      gameFrame.drawCentreString((now / 500) % 2 ? "LOOKING FOR GAMES..." : "LOOKING FOR GAMES", 160, 90, 2);
-      gameFrame.setTextColor(rgb(182,182,219));
-      gameFrame.drawCentreString("ASK THE OTHER PLAYER TO HOST", 160, 116, 1);
-    }
-    for (int i = 0; i < foundCount; ++i) {
-      foundButtons[i] = {40, (int16_t)(46 + i * 36), 240, 30};
-      drawButton(foundButtons[i], joining && found[i].ip == joinTarget ? "JOINING..." : found[i].name, rgb(0,109,170));
-    }
-  }
-  drawButton(cancelButton, "CANCEL", rgb(146,0,85));
+  drawButton(consolesButton, "PLAY ON 2 CONSOLES", rgb(146,36,170));
+  gameFrame.setTextColor(rgb(255,219,170));
+  gameFrame.drawCentreString("2 CONSOLES: NEARBY, NO ROUTER NEEDED", 160, 162, 1);
   UiNavigation::draw();
 }
 
@@ -827,7 +678,7 @@ void drawResult() {
 void render(uint32_t now = millis()) {
   lastFrame = now;
   if (stage == MENU) drawMenu(now);
-  else if (stage == HOST_LOBBY || stage == JOIN_LOBBY) drawLobby(now);
+  else if (stage == LOBBY) { NetLink::drawLobby("TANK TUMBLE", now); UiNavigation::draw(); }
   else if (stage == SHOP) drawShop();
   else {
     drawField(now);
@@ -853,13 +704,9 @@ int navItems(const TouchButton **items) {
   switch (stage) {
     case MENU:
       items[n++] = &localButton; items[n++] = &cpuButton; items[n++] = &levelButton;
-      if (WiFi.status() == WL_CONNECTED) { items[n++] = &hostButton; items[n++] = &joinButton; }
+      items[n++] = &consolesButton;
       return n;
-    case HOST_LOBBY: items[n++] = &cancelButton; return n;
-    case JOIN_LOBBY:
-      for (int i = 0; i < foundCount; ++i) items[n++] = &foundButtons[i];
-      items[n++] = &cancelButton;
-      return n;
+    case LOBBY: return NetLink::navItems(items);
     case SHOP:
       for (int i = 1; i < shopRows; ++i) items[n++] = &shopButtons[i];
       items[n++] = &doneButton;
@@ -874,7 +721,7 @@ int navItems(const TouchButton **items) {
 }
 const TouchButton *backButton() {
   if (stage == MENU) return &menuBack;
-  if (stage == HOST_LOBBY || stage == JOIN_LOBBY) return &cancelButton;
+  if (stage == LOBBY) return NetLink::back();
   if (stage == PLAY && !netLost) return nullptr;  // P3 picks what to adjust.
   return &leaveButton;
 }
@@ -949,8 +796,8 @@ void updateAim(uint32_t now, bool touching, bool tapped, uint16_t x, uint16_t y,
   if (mode == NET && now - lastAimSent > 150 && (t.angle != sentAngle || t.power != sentPower || t.weapon != sentWeapon)) {
     lastAimSent = now; sentAngle = t.angle; sentPower = t.power; sentWeapon = t.weapon;
     char text[40];
-    snprintf(text, sizeof(text), "TT1 AIM %d %d %d", t.angle, t.power, t.weapon);
-    sendRaw(peer, text);
+    snprintf(text, sizeof(text), "AIM %d %d %d", t.angle, t.power, t.weapon);
+    NetLink::sendFast(text, strlen(text) + 1);
   }
 }
 
@@ -969,18 +816,19 @@ void update(uint32_t now, bool touching, bool tapped, uint16_t x, uint16_t y, ui
       if (localButton.contains(x, y)) { mode = LOCAL; startMatch(now); GameAudio::play(GameAudio::Click); }
       else if (cpuButton.contains(x, y)) { mode = VS_CPU; startMatch(now); GameAudio::play(GameAudio::Click); }
       else if (levelButton.contains(x, y)) { level = (level + 1) % 3; GameAudio::play(GameAudio::Click); }
-      else if ((hostButton.contains(x, y) || joinButton.contains(x, y)) && openUdp()) {
-        stage = hostButton.contains(x, y) ? HOST_LOBBY : JOIN_LOBBY;
-        foundCount = 0; joining = false; lastBeacon = 0;
-        GameAudio::play(GameAudio::Click);
-      }
+      else if (consolesButton.contains(x, y)) { NetLink::begin("TT2"); stage = LOBBY; GameAudio::play(GameAudio::Click); }
       break;
-    case HOST_LOBBY:
-    case JOIN_LOBBY:
-      if (tapped && cancelButton.contains(x, y)) { leaveToMenu(); break; }
-      if (tapped && stage == JOIN_LOBBY)
-        for (int i = 0; i < foundCount; ++i)
-          if (foundButtons[i].contains(x, y)) { joining = true; joinTarget = found[i].ip; lastJoin = 0; GameAudio::play(GameAudio::Click); }
+    case LOBBY:
+      switch (NetLink::lobbyUpdate(now, tapped, x, y)) {
+        case NetLink::CANCELLED: stage = MENU; break;
+        case NetLink::JOINED:
+          mode = NET;
+          localPlayer = NetLink::isHost ? 0 : 1;
+          matchSeed = NetLink::seed;
+          startMatch(now);
+          break;
+        default: break;
+      }
       break;
     case SHOP:
       if (!tapped || localReady) break;
@@ -1034,9 +882,10 @@ void beginTankTumble() {
   GameAudio::play(GameAudio::Click);
   gameState = TANK_TUMBLE;
   // A local or computer match in progress resumes; network games end on exit.
-  if (TankTumble::stage == TankTumble::HOST_LOBBY || TankTumble::stage == TankTumble::JOIN_LOBBY ||
-      TankTumble::mode == TankTumble::NET)
+  if (TankTumble::stage == TankTumble::LOBBY || TankTumble::mode == TankTumble::NET) {
+    NetLink::close();
     TankTumble::stage = TankTumble::MENU;
+  }
   TankTumble::simClock = millis();
   TankTumble::render();
 }

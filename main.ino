@@ -1,5 +1,13 @@
-// Auggie's Games - menus, settings and input for the ESP32 Cheap Yellow Display.
-// Each game lives in its own header under include/.
+// Auggie's Games / Evie's Arcade - menus, settings and input for the ESP32
+// Cheap Yellow Display. Each game lives in its own header under include/.
+//
+// One firmware, two owners: building with -DEVIE_HOME=1 (the evie-*
+// environments in platformio.ini) gives Evie's pastel home screen and menus
+// with her games first. Without it the console is Auggie's space-themed one.
+// Every game is on both.
+#ifndef EVIE_HOME
+#define EVIE_HOME 0
+#endif
 #include <Arduino.h>
 #include <esp_sleep.h>
 #include <driver/gpio.h>
@@ -60,7 +68,8 @@ struct TouchButton {
 
 #include "include/UiNavigation.h"
 
-enum GameState { HOME_MENU, GAME_LIST, SAUCER_PLAYING, SAUCER_RESULTS, YODA_PLAYING, CITY_DRIVING, ZOMBIE_CRASH, BLACK_KNIGHT, SETTINGS, ROAD_TRIP, CHESS, CHEESE_CHASE, LANTERN_HOLLOW, WIFI_SETTINGS, TANK_TUMBLE };
+enum GameState { HOME_MENU, GAME_LIST, SAUCER_PLAYING, SAUCER_RESULTS, YODA_PLAYING, CITY_DRIVING, ZOMBIE_CRASH, BLACK_KNIGHT, SETTINGS, ROAD_TRIP, CHESS, CHEESE_CHASE, LANTERN_HOLLOW, TANK_TUMBLE,
+                 SQUISHY_MAKER, MEMORY_MATCH };
 GameState gameState = HOME_MENU;
 bool touchWasDown = false;
 const TouchButton settingsButton={5,5,36,30};
@@ -68,7 +77,19 @@ const TouchButton settingsBackButton={8,6,60,25};
 const TouchButton soundToggleButton={55,40,210,40};
 const TouchButton volumeDownButton={45,102,62,40};
 const TouchButton volumeUpButton={213,102,62,40};
-const TouchButton wifiButton={55,156,210,40};
+const TouchButton brightDownButton={45,166,62,40};
+const TouchButton brightUpButton={213,166,62,40};
+
+// Screen brightness, 10-100%, drives the backlight with PWM.
+uint8_t brightnessPercent=100;
+void applyBrightness(uint8_t percent) {
+  const uint32_t duty=(uint32_t)percent*255/100;
+  ledcWrite(TFT_BL, TFT_BACKLIGHT_ON==HIGH ? duty : 255-duty);
+}
+void setBrightness(int percent) {
+  brightnessPercent=constrain(percent,10,100);
+  applyBrightness(brightnessPercent);
+}
 
 void drawCentered(const char *text, int16_t y, uint8_t font, uint16_t color) {
   gameFrame.setTextFont(font);
@@ -102,14 +123,21 @@ void drawBackButton(const TouchButton &button, uint8_t font = 2) {
 void drawBatteryBadge() {
   using GameGfx::rgb;
   const bool low=BatteryStatus::percentage>=0 && BatteryStatus::percentage<=20;
-  gameFrame.fillRoundRect(244,7,70,20,10,rgb(0,0,85));
-  gameFrame.drawRoundRect(244,7,70,20,10,low ? COLOR_PINK : rgb(73,109,170));
+#if EVIE_HOME
+  const uint16_t fill=TFT_WHITE, border=low ? rgb(255,0,85) : rgb(219,73,182), ink=rgb(182,36,146);
+  const uint16_t level=low ? rgb(255,0,85) : rgb(73,219,146), text=ink;
+#else
+  const uint16_t fill=rgb(0,0,85), border=low ? COLOR_PINK : rgb(73,109,170), ink=TFT_WHITE;
+  const uint16_t level=low ? COLOR_PINK : COLOR_MINT, text=low ? COLOR_PINK : TFT_WHITE;
+#endif
+  gameFrame.fillRoundRect(244,7,70,20,10,fill);
+  gameFrame.drawRoundRect(244,7,70,20,10,border);
   // Battery icon with a fill proportional to the charge.
-  gameFrame.drawRect(251,12,16,10,TFT_WHITE);
-  gameFrame.fillRect(267,15,2,4,TFT_WHITE);
+  gameFrame.drawRect(251,12,16,10,ink);
+  gameFrame.fillRect(267,15,2,4,ink);
   if (BatteryStatus::percentage>0)
-    gameFrame.fillRect(253,14,max(1,12*BatteryStatus::percentage/100),6,low ? COLOR_PINK : COLOR_MINT);
-  gameFrame.setTextColor(low ? COLOR_PINK : TFT_WHITE);
+    gameFrame.fillRect(253,14,max(1,12*BatteryStatus::percentage/100),6,level);
+  gameFrame.setTextColor(text);
   char label[8];
   if (BatteryStatus::percentage<0) snprintf(label,sizeof(label),"--%%");
   else snprintf(label,sizeof(label),"%d%%",BatteryStatus::percentage);
@@ -127,9 +155,9 @@ void bands(int x, int y, int w, int h, uint16_t top, uint16_t bottom, int steps)
   }
 }
 
-void drawTitle(const char *text, int16_t y, uint16_t color, uint16_t outline) {
+void drawTitle(const char *text, int16_t y, uint16_t color, uint16_t outline, uint16_t shadow = TFT_BLACK) {
   // A thick outline plus a drop shadow keeps the title readable over the sky.
-  drawFreeCentered(text, y + 4, TFT_BLACK);
+  drawFreeCentered(text, y + 4, shadow);
   for (int dx=-2; dx<=2; dx+=2)
     for (int dy=-2; dy<=2; dy+=2)
       if (dx || dy) {
@@ -140,10 +168,11 @@ void drawTitle(const char *text, int16_t y, uint16_t color, uint16_t outline) {
 }
 
 // Text on a solid pill so it stays legible over the scenery.
-void drawLabelPill(const char *text, int16_t y, uint16_t color, uint16_t border) {
+void drawLabelPill(const char *text, int16_t y, uint16_t color, uint16_t border,
+                   uint16_t fill = GameGfx::rgb(0,0,36)) {
   const int w=gameFrame.textWidth(text,2)+28;
   const int x=(gameFrame.width()-w)/2;
-  gameFrame.fillRoundRect(x,y,w,22,11,GameGfx::rgb(0,0,36));
+  gameFrame.fillRoundRect(x,y,w,22,11,fill);
   gameFrame.drawRoundRect(x,y,w,22,11,border);
   gameFrame.setTextColor(color);
   gameFrame.drawCentreString(text,160,y+3,2);
@@ -176,6 +205,78 @@ void drawMoonSurface() {
   }
 }
 
+// ---- Evie's pastel scenery (also used by Memory Match) ----
+void drawHeartShape(int x, int y, int r, uint16_t c) {
+  gameFrame.fillCircle(x-r,y,r,c);
+  gameFrame.fillCircle(x+r,y,r,c);
+  gameFrame.fillTriangle(x-2*r,y+1,x+2*r,y+1,x,y+2*r+2,c);
+}
+
+void drawCloud(int x, int y, int s) {
+  using GameGfx::rgb;
+  gameFrame.fillEllipse(x,y+s/3,s*2,s/2+2,rgb(255,219,255));
+  gameFrame.fillCircle(x-s,y+s/4,s*2/3,TFT_WHITE);
+  gameFrame.fillCircle(x,y,s,TFT_WHITE);
+  gameFrame.fillCircle(x+s,y+s/5,s*3/4,TFT_WHITE);
+}
+
+// Pastel sky with drifting clouds, floating hearts and twinkling sparkles.
+void drawPastelBackdrop(uint32_t now) {
+  using GameGfx::rgb;
+  bands(0,0,320,240,rgb(255,182,219),rgb(219,182,255),12);
+  for (int i=0;i<3;++i) {
+    const int x=((i*130+(int)(now/90))%440+440)%440-60;
+    drawCloud(x,48+i*38,10+i*2);
+  }
+  for (int i=0;i<8;++i) {
+    const int x=(i*67+23)%320;
+    const int y=200-(int)((now/40+i*37)%200);
+    drawHeartShape(x,y,2+i%2,i%3 ? rgb(255,146,219) : rgb(255,255,255));
+  }
+  for (int i=0;i<18;++i) {
+    const int x=(i*97+31)%320, y=(i*53+11)%170;
+    const int phase=(now/120+i*7)%24;
+    const uint16_t c=i%3==0 ? rgb(255,219,85) : TFT_WHITE;
+    if (phase<3) {
+      gameFrame.drawFastHLine(x-3,y,7,c);
+      gameFrame.drawFastVLine(x,y-3,7,c);
+    } else if (phase<18) gameFrame.drawPixel(x,y,c);
+  }
+}
+
+// Rolling candy hills along the bottom.
+void drawCandyHills() {
+  using GameGfx::rgb;
+  gameFrame.fillEllipse(70,262,150,70,rgb(255,146,219));
+  gameFrame.fillEllipse(260,268,150,72,rgb(219,146,255));
+  gameFrame.fillEllipse(160,280,220,62,rgb(255,182,219));
+  for (int i=0;i<6;++i) {
+    const int x=20+i*56, y=226+(i%2)*6;
+    gameFrame.fillCircle(x,y,4,TFT_WHITE);
+    gameFrame.fillCircle(x,y,2,i%2 ? rgb(255,73,146) : rgb(255,219,85));
+  }
+}
+
+#if EVIE_HOME
+// Evie's home: a rainbow behind the title and a bobbing heart balloon.
+void drawHomeScene(uint32_t now) {
+  using GameGfx::rgb;
+  drawPastelBackdrop(now);
+  const uint16_t rainbow[6]={rgb(255,109,109),rgb(255,182,85),rgb(255,255,109),
+                             rgb(146,255,146),rgb(109,182,255),rgb(219,146,255)};
+  for (int i=0;i<6;++i) gameFrame.fillCircle(160,150,128-i*7,rainbow[i]);
+  gameFrame.fillCircle(160,150,85,rgb(255,219,255));
+  bands(0,150,320,90,rgb(255,219,255),rgb(219,182,255),6);
+  drawCloud(36,142,14);
+  drawCloud(286,138,14);
+  const int by=70+(int)(5*sinf(now/400.0f));
+  gameFrame.drawLine(276,by+14,270,by+46,rgb(182,73,182));
+  drawHeartShape(276,by,8,rgb(255,73,146));
+  gameFrame.fillCircle(270,by-3,2,TFT_WHITE);
+  drawCandyHills();
+}
+#else
+// Auggie's home: a ringed planet, a hovering saucer and the moon.
 void drawHomeScene(uint32_t now) {
   using GameGfx::rgb;
   drawSpaceBackdrop(now);
@@ -205,6 +306,7 @@ void drawHomeScene(uint32_t now) {
     gameFrame.fillCircle(sx-18+i*9,sy+2,2,(i+now/180)%5==0 ? COLOR_GOLD : rgb(255,73,85));
   drawMoonSurface();
 }
+#endif
 
 void drawHomeMenu(uint32_t now) {
   using GameGfx::rgb;
@@ -212,15 +314,32 @@ void drawHomeMenu(uint32_t now) {
   lastMenuFrame = now;
   drawHomeScene(now);
 
+  const TouchButton &b=chooseGameButton;
+#if EVIE_HOME
+  const uint16_t gearFill=rgb(255,73,182), gearEdge=TFT_WHITE;
+  gameFrame.setFreeFont(FSSBO18);
+  drawTitle("EVIE'S", 54, TFT_WHITE, rgb(255,73,182), rgb(182,73,182));
+  gameFrame.setFreeFont(FSSBO24);
+  drawTitle("ARCADE", 98, rgb(255,255,109), rgb(182,73,255), rgb(182,73,182));
+  gameFrame.setFreeFont(NULL);
+  drawLabelPill("READY TO PLAY?",150,(now/600)%2 ? rgb(219,36,146) : rgb(146,73,219),rgb(255,73,182),TFT_WHITE);
+  gameFrame.fillRoundRect(b.x+2,b.y+5,b.w,b.h,20,rgb(182,73,182));
+  gameFrame.fillRoundRect(b.x,b.y,b.w,b.h,20,TFT_WHITE);
+  gameFrame.fillRoundRect(b.x+3,b.y+3,b.w-6,b.h-6,17,rgb(255,73,182));
+  gameFrame.fillRoundRect(b.x+3,b.y+3,b.w-6,(b.h-6)/2,17,rgb(255,146,219));
+  gameFrame.fillRect(b.x+3,b.y+3+(b.h-6)/2-10,b.w-6,10,rgb(255,146,219));
+  gameFrame.drawFastHLine(b.x+20,b.y+6,b.w-40,TFT_WHITE);
+  drawHeartShape(b.x+18,b.y+b.h/2-2,4,TFT_WHITE);
+  drawHeartShape(b.x+b.w-18,b.y+b.h/2-2,4,TFT_WHITE);
+  gameFrame.setTextColor(rgb(182,36,146));
+#else
+  const uint16_t gearFill=rgb(0,0,85), gearEdge=rgb(73,109,170);
   gameFrame.setFreeFont(FSSBO18);
   drawTitle("AUGGIE'S", 54, COLOR_PINK, rgb(73,0,85));
   gameFrame.setFreeFont(FSSBO24);
   drawTitle("GAMES", 98, COLOR_GOLD, rgb(146,36,0));
   gameFrame.setFreeFont(NULL);
-
   drawLabelPill("READY TO PLAY?",148,(now/600)%2 ? TFT_WHITE : COLOR_MINT,COLOR_MINT);
-
-  const TouchButton &b=chooseGameButton;
   gameFrame.fillRoundRect(b.x+2,b.y+5,b.w,b.h,14,TFT_BLACK);
   gameFrame.fillRoundRect(b.x,b.y,b.w,b.h,14,COLOR_PINK);
   gameFrame.fillRoundRect(b.x+3,b.y+3,b.w-6,b.h-6,11,rgb(109,0,170));
@@ -228,13 +347,14 @@ void drawHomeMenu(uint32_t now) {
   gameFrame.fillRect(b.x+3,b.y+3+(b.h-6)/2-8,b.w-6,8,rgb(146,36,255));
   gameFrame.drawFastHLine(b.x+14,b.y+6,b.w-28,rgb(219,146,255));
   gameFrame.setTextColor(TFT_BLACK);
+#endif
   gameFrame.drawCentreString("CHOOSE GAME",b.x+b.w/2+1,b.y+14,4);
   gameFrame.setTextColor(TFT_WHITE);
   gameFrame.drawCentreString("CHOOSE GAME",b.x+b.w/2,b.y+12,4);
 
   const TouchButton &g=settingsButton;
-  gameFrame.fillRoundRect(g.x,g.y,g.w,g.h,9,rgb(0,0,85));
-  gameFrame.drawRoundRect(g.x,g.y,g.w,g.h,9,rgb(73,109,170));
+  gameFrame.fillRoundRect(g.x,g.y,g.w,g.h,9,gearFill);
+  gameFrame.drawRoundRect(g.x,g.y,g.w,g.h,9,gearEdge);
   const float spin=now/1500.0f;
   for (int i=0;i<8;++i) {
     float angle=i*PI/4+spin;
@@ -242,7 +362,7 @@ void drawHomeMenu(uint32_t now) {
                            23+cosf(angle)*12,20+sinf(angle)*12,4,TFT_WHITE);
   }
   gameFrame.fillCircle(23,20,9,TFT_WHITE);
-  gameFrame.fillCircle(23,20,4,rgb(0,0,85));
+  gameFrame.fillCircle(23,20,4,gearFill);
   drawBatteryBadge();
   UiNavigation::draw();
   gameFrame.pushSprite(0,0);
@@ -256,7 +376,21 @@ void drawHomeMenu() {
 // Small hand-drawn icon for each game card, centered on (x, y).
 void drawGameIcon(int game, int x, int y, uint32_t now) {
   using GameGfx::rgb;
-  if (game==0) {
+  if (game==9) {
+    // Little pink squishy with a happy face.
+    gameFrame.fillEllipse(x,y+2,13,9,rgb(255,182,219));
+    gameFrame.fillCircle(x-4,y+1,2,rgb(36,0,36));
+    gameFrame.fillCircle(x+4,y+1,2,rgb(36,0,36));
+    gameFrame.fillEllipse(x,y+6,2,1,rgb(182,0,73));
+    gameFrame.fillCircle(x+8,y-6,1,TFT_WHITE);
+  } else if (game==10) {
+    // A face-down card with a heart overlapping a face-up one.
+    gameFrame.fillRoundRect(x-3,y-11,14,20,3,TFT_WHITE);
+    gameFrame.fillCircle(x+4,y-1,4,rgb(255,182,85));
+    gameFrame.fillRoundRect(x-12,y-8,14,20,3,rgb(255,73,146));
+    gameFrame.drawRoundRect(x-12,y-8,14,20,3,TFT_WHITE);
+    drawHeartShape(x-5,y,2,TFT_WHITE);
+  } else if (game==0) {
     gameFrame.fillEllipse(x,y-3,6,5,rgb(146,219,255));
     gameFrame.fillEllipse(x,y+2,13,4,rgb(182,182,170));
     for (int i=0;i<3;++i) gameFrame.drawPixel(x-6+i*6,y+2,(i+now/200)%3 ? rgb(255,73,85) : COLOR_GOLD);
@@ -332,24 +466,34 @@ void drawGameIcon(int game, int x, int y, uint32_t now) {
 
 void drawGameCard(const TouchButton &b, int game, const char *label, uint16_t accent, uint32_t now) {
   using GameGfx::rgb;
-  gameFrame.fillRoundRect(b.x+2,b.y+3,b.w,b.h,10,TFT_BLACK);
+#if EVIE_HOME
+  const uint16_t shadow=rgb(182,73,182), inside=TFT_WHITE, ink=rgb(146,36,146);
+#else
+  const uint16_t shadow=TFT_BLACK, inside=rgb(0,0,85), ink=TFT_WHITE;
+#endif
+  gameFrame.fillRoundRect(b.x+2,b.y+3,b.w,b.h,10,shadow);
   gameFrame.fillRoundRect(b.x,b.y,b.w,b.h,10,accent);
-  gameFrame.fillRoundRect(b.x+2,b.y+2,b.w-4,b.h-4,8,rgb(0,0,85));
+  gameFrame.fillRoundRect(b.x+2,b.y+2,b.w-4,b.h-4,8,inside);
   // Icon tile on the left in the game's accent color.
   gameFrame.fillRoundRect(b.x+4,b.y+4,b.h-8+10,b.h-8,6,GameGfx::darker(accent));
   drawGameIcon(game,b.x+4+(b.h+2)/2,b.y+b.h/2,now);
   // Fall back to the small font if a long name would reach the chevron.
   const int textX=b.x+b.h+18, font=gameFrame.textWidth(label,4)<=b.x+b.w-24-textX ? 4 : 2;
-  gameFrame.setTextColor(TFT_WHITE);
+  gameFrame.setTextColor(ink);
   gameFrame.drawString(label,textX,b.y+(b.h-(font==4 ? 18 : 14))/2,font);
   // Chevron that nudges right in time with the stars.
   const int cx=b.x+b.w-16+((now/300)%2);
   gameFrame.fillTriangle(cx,b.y+b.h/2-6,cx+7,b.y+b.h/2,cx,b.y+b.h/2+6,accent);
 }
 
-// Five cards fit on a page; more games spill onto further pages.
+// Five cards fit on a page; more games spill onto further pages. The icon
+// number also picks which game a card starts (see launchGame).
 struct GameEntry { uint8_t icon; const char *label; uint16_t accent; };
 const GameEntry gameEntries[] = {
+#if EVIE_HOME
+  {9,"SQUISHY MAKER",GameGfx::rgb(255,73,182)},
+  {10,"MEMORY MATCH",GameGfx::rgb(255,109,146)},
+#endif
   {0,"SPACE SAUCER",COLOR_PURPLE},
   {1,"BABY YODA",GameGfx::rgb(73,182,85)},
   {2,"CITY DRIVE",GameGfx::rgb(255,146,0)},
@@ -359,6 +503,10 @@ const GameEntry gameEntries[] = {
   {6,"CHEESE CHASE",GameGfx::rgb(255,182,0)},
   {7,"LANTERN HOLLOW",GameGfx::rgb(146,73,255)},
   {8,"TANK TUMBLE",GameGfx::rgb(73,182,36)},
+#if !EVIE_HOME
+  {9,"SQUISHY MAKER",GameGfx::rgb(255,73,182)},
+  {10,"MEMORY MATCH",GameGfx::rgb(255,109,146)},
+#endif
 };
 constexpr int gameCount=sizeof(gameEntries)/sizeof(gameEntries[0]);
 constexpr int gamesPerPage=5;
@@ -380,6 +528,15 @@ void drawGameList(uint32_t now) {
   gameState = GAME_LIST;
   lastMenuFrame = now;
   backButton = {8, 6, 60, 25};
+#if EVIE_HOME
+  drawPastelBackdrop(now);
+  drawCandyHills();
+  drawBackButton(backButton);
+  gameFrame.setFreeFont(FSSBO12);
+  drawTitle("PICK A GAME", 26, TFT_WHITE, rgb(255,73,182), rgb(182,73,182));
+  gameFrame.setFreeFont(NULL);
+  drawLabelPill("WHAT DO YOU WANT TO PLAY?",50,rgb(182,36,146),rgb(255,73,182),TFT_WHITE);
+#else
   drawSpaceBackdrop(now);
   drawMoonSurface();
   drawBackButton(backButton);
@@ -387,6 +544,7 @@ void drawGameList(uint32_t now) {
   drawTitle("PICK A GAME", 26, COLOR_GOLD, rgb(146,36,0));
   gameFrame.setFreeFont(NULL);
   drawLabelPill("WHAT DO YOU WANT TO PLAY?",50,TFT_WHITE,COLOR_PINK);
+#endif
   if (gameListPage>=gamePages) gameListPage=0;
   for (int i=0;i<gamesOnPage();++i) {
     const GameEntry &g=gameEntries[gameListPage*gamesPerPage+i];
@@ -489,28 +647,33 @@ void touchCalibrate() {
 #include "include/CheeseChase.h"
 #include "include/LanternHollow.h"
 #include "include/TankTumble.h"
+#include "include/SquishyMaker.h"
+#include "include/MemoryMatch.h"
 
+// Starts the game on a list card. Cards are matched by icon number, so each
+// owner's list can be in its own order.
 void launchGame(int index) {
-  switch (index) {
+  switch (gameEntries[index].icon) {
     case 0: beginSpaceSaucer(); break;
     case 1: beginYodaGame(); break;
     case 2: beginCityDrive(); break;
-    case 3: beginRoadTrip(); break;
-    case 4: beginZombieCrash(); break;
+    case 3: beginZombieCrash(); break;
+    case 4: beginRoadTrip(); break;
     case 5: beginChess(); break;
     case 6: beginCheeseChase(); break;
     case 7: beginLanternHollow(); break;
     case 8: beginTankTumble(); break;
+    case 9: beginSquishyMaker(); break;
+    case 10: beginMemoryMatch(); break;
   }
 }
-
-#include "include/WifiSettings.h"
 
 void saveSoundSettings() {
   Preferences prefs;
   if (prefs.begin("game-sound",false)) {
     prefs.putBool("enabled",GameAudio::enabled);
     prefs.putUChar("volume-pct",GameAudio::percent);
+    prefs.putUChar("bright-pct",brightnessPercent);
     prefs.end();
   }
 }
@@ -531,10 +694,15 @@ void drawSettings() {
     const bool on=GameAudio::percent>=(i+1)*10;
     gameFrame.fillRect(116+i*9,134,8,8,on ? COLOR_MINT : 0x2945);
   }
-  drawMenuButton(wifiButton,"WI-FI",0x0357);
-  char wifiStatus[48];
-  WifiSettings::statusText(wifiStatus,sizeof(wifiStatus));
-  drawCentered(wifiStatus,200,1,COLOR_MINT);
+  drawMenuButton(brightDownButton,"-",0x0357);
+  drawMenuButton(brightUpButton,"+",0x0357);
+  snprintf(label,sizeof(label),"%d%%",brightnessPercent);
+  drawCentered(label,170,4,COLOR_MINT);
+  drawCentered("BRIGHTNESS",150,2,TFT_WHITE);
+  for (int i=0;i<10;++i) {
+    const bool on=brightnessPercent>=(i+1)*10;
+    gameFrame.fillRect(116+i*9,198,8,8,on ? COLOR_GOLD : 0x2945);
+  }
   drawCentered("P0/P1: MOVE   P2: SELECT   P3: BACK",222,1,TFT_WHITE);
   UiNavigation::draw();
   gameFrame.pushSprite(0,0);
@@ -543,10 +711,11 @@ void beginSettings() { GameAudio::stop(); drawSettings(); }
 void updateSettings(bool tapped,uint16_t x,uint16_t y) {
   if (!tapped) return;
   if (settingsBackButton.contains(x,y)) { drawHomeMenu(); return; }
-  if (wifiButton.contains(x,y)) { WifiSettings::open(); return; }
   if (soundToggleButton.contains(x,y)) GameAudio::setEnabled(!GameAudio::enabled);
   else if (volumeDownButton.contains(x,y)) GameAudio::setVolumePercent(GameAudio::percent-10);
   else if (volumeUpButton.contains(x,y)) GameAudio::setVolumePercent(GameAudio::percent+10);
+  else if (brightDownButton.contains(x,y)) setBrightness(brightnessPercent-10);
+  else if (brightUpButton.contains(x,y)) setBrightness(brightnessPercent+10);
   else return;
   saveSoundSettings();
   GameAudio::play(GameAudio::Click);
@@ -555,7 +724,7 @@ void updateSettings(bool tapped,uint16_t x,uint16_t y) {
 
 // Translate physical menu presses into the same actions as touch selection.
 void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint16_t &y) {
-  const TouchButton *items[48] = {};  // The Wi-Fi keyboard has 45 keys.
+  const TouchButton *items[32] = {};
   const TouchButton *back = nullptr;
   int count = 0, context = (int)gameState * 16;
   // On the home screen P2 selects on release, and is cancelled if other buttons
@@ -571,10 +740,8 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
       items[count++]=&chooseGameButton; items[count++]=&settingsButton; break;
     case SETTINGS:
       items[count++]=&soundToggleButton; items[count++]=&volumeDownButton;
-      items[count++]=&volumeUpButton; items[count++]=&wifiButton; back=&settingsBackButton; break;
-    case WIFI_SETTINGS:
-      context+=(int)WifiSettings::screen;
-      count=WifiSettings::navItems(items); back=&WifiSettings::backBtn; break;
+      items[count++]=&volumeUpButton; items[count++]=&brightDownButton;
+      items[count++]=&brightUpButton; back=&settingsBackButton; break;
     case GAME_LIST:
       context+=gameListPage;
       for (int i=0;i<gamesOnPage();++i) items[count++]=&gameCards[i];
@@ -582,12 +749,14 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
       back=&backButton; break;
     case CHESS:
       // While playing, Chess reads the buttons itself to walk the board.
-      context+=(int)Chess::stage;
-      if (Chess::stage==Chess::SELECT) {
-        for (int i=0;i<3;++i) items[count++]=&Chess::levelCards[i];
-        back=&Chess::exitButton;
-      }
-      break;
+      context+=(int)Chess::stage*4+(Chess::stage==Chess::LOBBY ? NetLink::navContext()%4 : 0);
+      count=Chess::navItems(items); back=Chess::navBack(); break;
+    case SQUISHY_MAKER:
+      context+=(int)Squishy::stage*4+Squishy::step;
+      count=Squishy::navItems(items); back=&Squishy::exitButton; break;
+    case MEMORY_MATCH:
+      context+=Memory::navContext();
+      count=Memory::navItems(items); back=Memory::navBack(); break;
     case TANK_TUMBLE:
       context+=(int)TankTumble::stage;
       count=TankTumble::navItems(items); back=TankTumble::backButton(); break;
@@ -620,15 +789,8 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
       context+=(int)RoadTrip::stage;
       count=RoadTrip::navItems(items); back=&RoadTrip::exitButton; break;
     case BLACK_KNIGHT:
-      context+=(int)BlackKnight::stage;
-      if (BlackKnight::stage==BlackKnight::SELECT) {
-        for (int i=0;i<3;++i) items[count++]=&BlackKnight::heroCards[i];
-        back=&BlackKnight::exitButton;
-      } else if (BlackKnight::stage!=BlackKnight::ACTIVE) {
-        items[count++]=&BlackKnight::retryButton; items[count++]=&BlackKnight::menuButton;
-        back=&BlackKnight::menuButton;
-      }
-      break;
+      context+=BlackKnight::navContext();
+      count=BlackKnight::navItems(items); back=BlackKnight::navBack(); break;
     case ZOMBIE_CRASH:
       context+=(int)ZombieCrash::stage;
       if (ZombieCrash::stage==ZombieCrash::CHARACTER_SELECT || ZombieCrash::stage==ZombieCrash::WEAPON_SELECT) {
@@ -647,7 +809,6 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
   if (redraw) {
     if (gameState==HOME_MENU) drawHomeMenu();
     else if (gameState==SETTINGS) drawSettings();
-    else if (gameState==WIFI_SETTINGS) WifiSettings::render();
     else if (gameState==GAME_LIST) drawGameList(millis());
     else if (gameState==SAUCER_RESULTS) SpaceSaucer::showResults(false);
     else if (gameState==YODA_PLAYING) BabyYoda::render(millis());
@@ -659,6 +820,8 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
     else if (gameState==CHEESE_CHASE) CheeseChase::render();
     else if (gameState==LANTERN_HOLLOW) LanternHollow::render();
     else if (gameState==TANK_TUMBLE) TankTumble::render();
+    else if (gameState==SQUISHY_MAKER) Squishy::render();
+    else if (gameState==MEMORY_MATCH) Memory::render();
   }
   const TouchButton *activate=(pressed & 8) ? back : (pressed & 4) ? UiNavigation::target : nullptr;
   if (activate) {
@@ -683,7 +846,7 @@ void sleepFromBootButton() {
   const uint32_t pausedAt = millis();
   const bool soundEnabled = GameAudio::enabled;
   GameAudio::setEnabled(false);
-  digitalWrite(TFT_BL, LOW);
+  applyBrightness(0);
   tft.writecommand(0x10); // Display sleep-in; display RAM is retained.
   delay(120);
   // Do not let the press that requested sleep immediately wake the ESP32.
@@ -700,7 +863,7 @@ void sleepFromBootButton() {
   waitForBootRelease();
   tft.writecommand(0x11); // Display sleep-out.
   delay(120);
-  digitalWrite(TFT_BL, TFT_BACKLIGHT_ON);
+  applyBrightness(brightnessPercent);
   GameAudio::setEnabled(soundEnabled);
 
   const uint32_t pausedFor = millis() - pausedAt;
@@ -711,6 +874,7 @@ void sleepFromBootButton() {
   BlackKnight::lastFrame += pausedFor;
   RoadTrip::lastFrame += pausedFor;
   TankTumble::pause(pausedFor);
+  Memory::pause(pausedFor);
   // A finger left on the screen must not become a new tap on waking.
   touchWasDown = touch.touched();
   if (error != ESP_OK) Serial.printf("Sleep failed: %s\n", esp_err_to_name(error));
@@ -725,8 +889,8 @@ void setup() {
   Serial.printf("Display init: BL=%d, CS=%d, DC=%d, SCLK=%d, MOSI=%d, MISO=%d\n",
                 TFT_BL,TFT_CS,TFT_DC,TFT_SCLK,TFT_MOSI,TFT_MISO);
   tft.init();
-  pinMode(TFT_BL, OUTPUT);
-  digitalWrite(TFT_BL, TFT_BACKLIGHT_ON);
+  ledcAttach(TFT_BL, 5000, 8);  // PWM so the brightness setting can dim it.
+  applyBrightness(brightnessPercent);
   tft.setRotation(3); // Opposite landscape orientation (180 degrees from rotation 1).
   // 8-bit color keeps the full-screen buffer below 80 KB, leaving ample RAM
   // for the ESP32 and ensuring the game level can always allocate its frame.
@@ -765,14 +929,14 @@ void setup() {
     const uint8_t oldLevel=min<uint8_t>(soundPrefs.getUChar("volume",4),4);
     GameAudio::setVolumePercent(soundPrefs.getUChar("volume-pct",legacy[oldLevel]));
     GameAudio::setEnabled(soundPrefs.getBool("enabled",true));
+    setBrightness(soundPrefs.getUChar("bright-pct",100));
     soundPrefs.end();
   }
   BatteryStatus::begin();
   BabyYoda::load();
+  Memory::loadBest();
   drawHomeMenu();
-  // After the first frame, so the renderer's buffers are allocated before Wi-Fi.
-  Serial.printf("Free heap before Wi-Fi: %u\n", (unsigned)ESP.getFreeHeap());
-  WifiSettings::begin();
+  Serial.printf("Free heap: %u\n", (unsigned)ESP.getFreeHeap());
   Serial.println("Home menu ready");
 }
 
@@ -804,8 +968,6 @@ void loop() {
     } else secretHeldSince = 0;
     if (tapped && settingsButton.contains(x,y)) beginSettings();
     else if (tapped && chooseGameButton.contains(x, y)) { gameListPage = 0; drawGameList(); }
-  } else if (gameState == WIFI_SETTINGS) {
-    WifiSettings::update(now, tapped, x, y);
   } else if (gameState == SETTINGS) {
     updateSettings(tapped,x,y);
   } else if (gameState == GAME_LIST) {
@@ -829,6 +991,10 @@ void loop() {
     RoadTrip::update(now, touching, tapped, x, y, ExpanderButtons::held);
   } else if (gameState == BLACK_KNIGHT) {
     updateBlackKnight(now, tapped, x, y, ExpanderButtons::held, ExpanderButtons::pressed);
+  } else if (gameState == SQUISHY_MAKER) {
+    Squishy::update(now, tapped, x, y);
+  } else if (gameState == MEMORY_MATCH) {
+    Memory::update(now, tapped, x, y);
   } else if (gameState == TANK_TUMBLE) {
     TankTumble::update(now, touching, tapped, x, y, ExpanderButtons::held, ExpanderButtons::pressed);
   } else if (gameState == LANTERN_HOLLOW) {
@@ -844,7 +1010,6 @@ void loop() {
   }
 
   BabyYoda::tick(millis());
-  WifiSettings::tick(millis());
   GameAudio::engine(gameState==CITY_DRIVING && !CityDrive::finished && !CityDrive::choosing ? CityDrive::speed
                     : gameState==ROAD_TRIP && RoadTrip::engineOn() ? RoadTrip::engineSpeed() : 0);
   GameAudio::update(millis());

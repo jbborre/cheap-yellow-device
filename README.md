@@ -32,11 +32,13 @@ We added to it along the way:
 | **Chess** | Play white against the computer on Easy, Medium or Hard. Tap a piece, then tap where it goes. Undo takes back a move, and leaving keeps your game for later. |
 | **Cheese Chase** | A board game for 2–4 mice; each one is played by a person or the computer. Roll the die, grab cheese and build a silly chain-reaction machine. When it's finished, land on a TRAP space to drop a cage on mice standing on the striped spaces. First to 8 cheese wins. |
 | **Lantern Hollow** | A team game for 1–4 heroes (people or computer) against the monsters of a spooky little town. Walk villagers home, collect oil, planks and gears, and solve each monster's puzzle before fear takes over. |
-| **Tank Tumble** | Tanks on hills take turns firing shells: set the angle and power, watch the wind, and blast the hills apart. Spend your winnings in the shop between rounds. Play 2 players on one console, against the computer, or console-vs-console over Wi-Fi. |
+| **Tank Tumble** | Tanks on hills take turns firing shells: set the angle and power, watch the wind, and blast the hills apart. Spend your winnings in the shop between rounds. Play 2 players on one console, against the computer, or console-vs-console with NEARBY, which links two consoles directly (no router needed). |
+| **Squishy Maker** | Design your own squishy: pick its shape, color, face and extras, then admire it. |
+| **Memory Match** | Flip cards to find the matching animal pairs, on your own, with a friend, against the computer, or with a friend on another console. |
 
 The game list has more than one page: tap **NEXT** in the top corner to see the rest.
 
-There's also a settings screen for turning sound on or off, setting the volume and connecting to Wi-Fi (needed for Tank Tumble games between two consoles).
+There's also a settings screen for turning sound on or off, setting the volume and setting the screen brightness.
 
 ## The hardware
 
@@ -76,6 +78,20 @@ You can do the wiring with plug-in jumper wires, without any soldering to the di
 - **Battery:** plugs into the board's battery connector. Check that the red (+) and black (−) wires match the markings on the board before plugging it in.
 
 [DISPLAY.md](DISPLAY.md) has the full technical details for anyone who wants them.
+
+### Playing on two consoles
+
+Tank Tumble, Chess, Memory Match and Black Knight (co-op) can link two consoles. Pick **PLAY ON 2 CONSOLES** (or **CO-OP** in Black Knight). One console taps **HOST**, the other taps **JOIN** and picks it from the list.
+
+The consoles link directly over the ESP32's radio (ESP-NOW), with no router or Wi-Fi network needed. Keep them within a room or two. The radio is switched off again when the game ends.
+
+### Auggie's console or Evie's console
+
+The same firmware runs on both. Only the home screen, menu colors and game order differ; every game is on both.
+- **Auggie's** (space theme): build or upload the normal environment for the board, such as `st7796s` or `ili9341`.
+- **Evie's** (pastel theme, her games listed first): use the matching `evie-` environment, such as `evie-st7796s` or `evie-ili9341`.
+
+In VS Code, pick the environment in the PlatformIO panel. From a terminal: `pio run -e evie-st7796s -t upload`.
 
 ### How to play
 

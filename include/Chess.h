@@ -1,4 +1,5 @@
 #pragma once
+#include "NetLink.h"
 // Chess against the computer. The player has white at the bottom and picks the
 // computer's strength first. Full rules except under-promotion (pawns always
 // become queens) and threefold repetition: castling, en passant, check,
@@ -7,11 +8,14 @@
 // Touch: tap a piece, then tap where it should go.
 // Buttons: P0/P1 move the gold box between your pieces (then between that
 // piece's moves), P2 picks, P3 cancels the pick or leaves the game. Leaving
-// keeps the game, so coming back to Chess resumes it.
+// keeps a game against the computer, so coming back to Chess resumes it.
+//
+// Two consoles: the host plays white and the joiner black, each seeing their
+// own pieces at the bottom. Moves travel as "from, to" squares.
 namespace Chess {
 using GameGfx::rgb;
 
-enum Stage { SELECT, PLAYING };
+enum Stage { SELECT, PLAYING, LOBBY };
 enum Level { EASY, MEDIUM, HARD };
 enum Result { ONGOING, WIN, LOSS, STALEMATE, FIFTY_MOVES, NO_MATERIAL, TOO_LONG };
 Stage stage = SELECT;
@@ -20,7 +24,11 @@ Result result = ONGOING;
 uint32_t lastFrame = 0;
 
 const TouchButton exitButton = {8, 6, 60, 25};
-const TouchButton levelCards[3] = {{70,72,180,40},{70,118,180,40},{70,164,180,40}};
+const TouchButton levelCards[3] = {{70,70,180,38},{70,112,180,38},{70,154,180,38}};
+const TouchButton consolesButton = {70, 198, 180, 34};
+// On two consoles: which color this console plays (1 white, -1 black).
+bool netGame = false;
+int myColor = 1;
 const TouchButton undoButton = {240, 148, 76, 26};
 const TouchButton newButton = {240, 178, 76, 26};
 const TouchButton leaveButton = {240, 208, 76, 26};
@@ -419,7 +427,7 @@ bool showFocus = false;
 
 Result checkResult() {
   if (!generateLegal(moveStack, false))
-    return inCheck(side) ? (side > 0 ? LOSS : WIN) : STALEMATE;
+    return inCheck(side) ? (side == myColor ? LOSS : WIN) : STALEMATE;
   if (halfmove >= 100) return FIFTY_MOVES;
   if (ply >= gameMaxPlies) return TOO_LONG;
   int minor = 0, other = 0;
@@ -432,7 +440,7 @@ Result checkResult() {
 }
 
 void refreshLegal() {
-  legalCount = (side > 0 && result == ONGOING && !aiTurn) ? generateLegal(legal, false) : 0;
+  legalCount = (side == myColor && result == ONGOING && !aiTurn) ? generateLegal(legal, false) : 0;
 }
 
 void newGame() {
@@ -461,7 +469,7 @@ void playMove(const Move &m) {
   selected = -1;
   focus = 0;
   result = checkResult();
-  aiTurn = result == ONGOING && side < 0;
+  aiTurn = !netGame && result == ONGOING && side != myColor;
   aiReadyAt = millis() + 350;  // Let the player's move show before the AI thinks.
   refreshLegal();
   if (result == WIN) GameAudio::play(GameAudio::Win);
@@ -471,7 +479,7 @@ void playMove(const Move &m) {
   else GameAudio::play((m.flags & CAPTURE) ? GameAudio::Hit : GameAudio::Click);
 }
 
-bool canUndo() { return ply > 0; }
+bool canUndo() { return !netGame && ply > 0; }
 
 // Takes back the player's last move and the computer's reply to it.
 void undo() {
@@ -494,10 +502,14 @@ bool hasMoves(int sq) {
 }
 
 void tapSquare(int sq) {
-  if (aiTurn || result != ONGOING) return;
+  if (aiTurn || result != ONGOING || side != myColor) return;
   if (selected >= 0) {
     for (int i = 0; i < legalCount; ++i)
-      if (legal[i].from == selected && legal[i].to == sq) { playMove(legal[i]); return; }
+      if (legal[i].from == selected && legal[i].to == sq) {
+        if (netGame) { const uint8_t msg[3] = {'M', legal[i].from, legal[i].to}; NetLink::send(msg, 3); }
+        playMove(legal[i]);
+        return;
+      }
   }
   if (sq != selected && hasMoves(sq)) { selected = sq; GameAudio::play(GameAudio::Click); }
   else selected = -1;
@@ -505,11 +517,14 @@ void tapSquare(int sq) {
 }
 
 // ---- Drawing ---------------------------------------------------------------------
-inline int squareX(int sq) { return boardX + (sq & 7) * cell; }
-inline int squareY(int sq) { return boardY + (7 - (sq >> 3)) * cell; }
+// Black's console turns the board around so its pieces are at the bottom.
+inline bool flipped() { return myColor < 0; }
+inline int squareX(int sq) { return boardX + (flipped() ? 7 - (sq & 7) : (sq & 7)) * cell; }
+inline int squareY(int sq) { return boardY + (flipped() ? (sq >> 3) : 7 - (sq >> 3)) * cell; }
 int squareAt(int x, int y) {
   if (x < boardX || y < boardY || x >= boardX + 8 * cell || y >= boardY + 8 * cell) return -1;
-  return (7 - (y - boardY) / cell) * 8 + (x - boardX) / cell;
+  const int col = (x - boardX) / cell, row = (y - boardY) / cell;
+  return flipped() ? row * 8 + 7 - col : (7 - row) * 8 + col;
 }
 
 // One flat silhouette centered on (x, y), about 24 pixels tall.
@@ -591,11 +606,11 @@ void drawBoard() {
     gameFrame.fillRect(squareX(sq), squareY(sq), cell, cell, c);
     // File letters along the bottom and rank numbers down the left.
     gameFrame.setTextColor(isLight ? dark : light);
-    if ((sq >> 3) == 0) {
+    if ((sq >> 3) == (flipped() ? 7 : 0)) {
       const char file[2] = {(char)('a' + (sq & 7)), 0};
       gameFrame.drawString(file, squareX(sq) + cell - 7, squareY(sq) + cell - 9, 1);
     }
-    if ((sq & 7) == 0) {
+    if ((sq & 7) == (flipped() ? 7 : 0)) {
       const char rank[2] = {(char)('1' + (sq >> 3)), 0};
       gameFrame.drawString(rank, squareX(sq) + 2, squareY(sq) + 2, 1);
     }
@@ -630,7 +645,7 @@ void drawPanel() {
   gameFrame.drawCentreString("CHESS", cx, 10, 4);
   gameFrame.fillRoundRect(244, 40, 66, 18, 9, levelColors[level]);
   gameFrame.setTextColor(TFT_WHITE);
-  gameFrame.drawCentreString(levelNames[level], cx, 41, 2);
+  gameFrame.drawCentreString(netGame ? (myColor > 0 ? "AS WHITE" : "AS BLACK") : levelNames[level], cx, 41, 2);
 
   const char *line1 = "YOUR", *line2 = "MOVE";
   uint16_t color = COLOR_MINT;
@@ -643,6 +658,7 @@ void drawPanel() {
     case TOO_LONG: line1 = "DRAW"; line2 = "LONG GAME"; color = TFT_WHITE; break;
     case ONGOING:
       if (aiTurn) { line1 = "THINKING"; line2 = "..."; color = TFT_WHITE; }
+      else if (side != myColor) { line1 = "THEIR"; line2 = "MOVE"; color = TFT_WHITE; }
       else if (inCheck(side)) { line1 = "CHECK!"; line2 = "YOUR MOVE"; color = COLOR_PINK; }
       break;
   }
@@ -668,7 +684,7 @@ int buildTargets(int *targets) {
     for (int i = 0; i < legalCount; ++i) if (legal[i].from == selected) targets[n++] = legal[i].to;
     return n;
   }
-  for (int sq = 0; sq < 64; ++sq) if (board[sq] > 0 && hasMoves(sq)) targets[n++] = sq;
+  for (int sq = 0; sq < 64; ++sq) if (board[sq] * myColor > 0 && hasMoves(sq)) targets[n++] = sq;
   for (int i = 0; i < 3; ++i) targets[n++] = 100 + i;
   return n;
 }
@@ -682,13 +698,17 @@ void drawSelectScreen(uint32_t now) {
   gameFrame.setFreeFont(NULL);
   drawLabelPill("PICK YOUR OPPONENT", 44, TFT_WHITE, COLOR_PINK);
   for (int i = 0; i < 3; ++i) drawMenuButton(levelCards[i], levelNames[i], levelColors[i]);
-  drawLabelPill("YOU PLAY WHITE", 212, TFT_WHITE, COLOR_MINT);
+  gameFrame.fillRoundRect(consolesButton.x, consolesButton.y, consolesButton.w, consolesButton.h, 10, rgb(146,36,170));
+  gameFrame.drawRoundRect(consolesButton.x, consolesButton.y, consolesButton.w, consolesButton.h, 10, TFT_WHITE);
+  gameFrame.setTextColor(TFT_WHITE);
+  gameFrame.drawCentreString("PLAY ON 2 CONSOLES", 160, consolesButton.y + 9, 2);
   UiNavigation::draw();
 }
 
 void render(uint32_t now = millis()) {
   lastFrame = now;
   if (stage == SELECT) drawSelectScreen(now);
+  else if (stage == LOBBY) { NetLink::drawLobby("CHESS", now); UiNavigation::draw(); }
   else {
     bands(0, 0, 320, 240, rgb(0, 0, 36), rgb(36, 0, 85), 8);
     drawBoard();
@@ -706,6 +726,7 @@ void render(uint32_t now = millis()) {
         } else drawFocusBox(squareX(t), squareY(t), cell, cell);
       }
     }
+    if (netGame && NetLink::lost()) { NetLink::drawLost(); UiNavigation::draw(); }
   }
   gameFrame.pushSprite(0, 0);
 }
@@ -747,14 +768,66 @@ bool buttonTap(uint8_t pressed, uint16_t &x, uint16_t &y) {
   return false;
 }
 
+void leaveNetGame() {
+  NetLink::close();
+  netGame = false;
+  myColor = 1;
+  stage = SELECT;
+}
+
+// The other console's moves: 'M', from square, to square.
+void pollNet(uint32_t now) {
+  NetLink::poll(now);
+  NetLink::Message m;
+  while (NetLink::receive(m)) {
+    if (!m.reliable || m.len < 3 || m.data[0] != 'M' || side == myColor || result != ONGOING) continue;
+    Move moves[256];
+    const int n = generateLegal(moves, false);
+    for (int i = 0; i < n; ++i)
+      if (moves[i].from == m.data[1] && moves[i].to == m.data[2]) { playMove(moves[i]); break; }
+    render(now);
+  }
+}
+
+int navItems(const TouchButton **items) {
+  if (stage == LOBBY) return NetLink::navItems(items);
+  if (netGame && NetLink::lost()) { items[0] = &NetLink::okButton; return 1; }
+  if (stage != SELECT) return 0;
+  for (int i = 0; i < 3; ++i) items[i] = &levelCards[i];
+  items[3] = &consolesButton;
+  return 4;
+}
+const TouchButton *navBack() {
+  if (stage == LOBBY) return NetLink::back();
+  if (netGame && NetLink::lost()) return &NetLink::okButton;
+  return stage == SELECT ? &exitButton : nullptr;
+}
+
 void update(uint32_t now, bool tapped, uint16_t x, uint16_t y, uint8_t pressed) {
+  if (stage == LOBBY) {
+    switch (NetLink::lobbyUpdate(now, tapped, x, y)) {
+      case NetLink::CANCELLED: stage = SELECT; break;
+      case NetLink::JOINED:
+        netGame = true;
+        myColor = NetLink::isHost ? 1 : -1;
+        newGame();
+        showFocus = false;
+        break;
+      default: break;
+    }
+    if (tapped || now - lastFrame >= 100) render(now);
+    return;
+  }
   if (stage == SELECT) {
     if (now - lastFrame >= 80) render(now);
     if (!tapped) return;
     if (exitButton.contains(x, y)) { drawGameList(); return; }
+    if (consolesButton.contains(x, y)) { NetLink::begin("CH1"); stage = LOBBY; render(now); return; }
     for (int i = 0; i < 3; ++i)
       if (levelCards[i].contains(x, y)) {
         level = i;
+        netGame = false;
+        myColor = 1;
         newGame();
         showFocus = false;
         GameAudio::play(GameAudio::Start);
@@ -763,12 +836,26 @@ void update(uint32_t now, bool tapped, uint16_t x, uint16_t y, uint8_t pressed) 
       }
     return;
   }
+  if (netGame) {
+    pollNet(now);
+    if (NetLink::lost()) {
+      if (tapped && NetLink::okButton.contains(x, y)) { leaveNetGame(); GameAudio::play(GameAudio::Click); render(now); return; }
+      if (now - lastFrame >= 200) render(now);
+      return;
+    }
+  }
 
   if (pressed & 0x0F) tapped = buttonTap(pressed, x, y) || tapped;
   else if (tapped) showFocus = false;  // Touch hides the button focus box.
   if (tapped) {
-    if (leaveButton.contains(x, y)) { selected = -1; drawGameList(); return; }
+    if (leaveButton.contains(x, y)) {
+      selected = -1;
+      if (netGame) leaveNetGame();
+      drawGameList();
+      return;
+    }
     if (newButton.contains(x, y)) {
+      if (netGame) leaveNetGame();
       stage = SELECT;
       GameAudio::play(GameAudio::Click);
       render(now);
@@ -792,7 +879,8 @@ void beginChess() {
   GameAudio::stop();
   GameAudio::play(GameAudio::Click);
   gameState = CHESS;
-  // An unfinished game is kept, so leaving and coming back resumes it.
+  // An unfinished game against the computer is kept, so coming back resumes it.
+  if (Chess::netGame || Chess::stage == Chess::LOBBY) Chess::leaveNetGame();
   if (Chess::stage == Chess::PLAYING && Chess::result != Chess::ONGOING) Chess::stage = Chess::SELECT;
   Chess::selected = -1;
   Chess::showFocus = false;

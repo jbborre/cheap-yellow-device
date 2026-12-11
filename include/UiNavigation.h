@@ -7,6 +7,7 @@ bool visible = false;
 bool update(int nextContext, const TouchButton *const *items, int count, uint8_t pressed) {
   bool redraw=context!=nextContext || (!visible && count>0);
   if (context!=nextContext) { context=nextContext; index=0; }
+  if (index>=count) index=0;  // The screen may now have fewer buttons.
   if (count && ((pressed & 3)==1 || (pressed & 3)==2)) {
     index=(index+count+((pressed & 1) ? -1 : 1))%count;
     redraw=true;
