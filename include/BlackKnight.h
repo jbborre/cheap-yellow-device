@@ -16,6 +16,10 @@
 // CO-OP: two consoles fight side by side, each with its own hero. The host
 // runs the fight; enemies go after the nearest hero, a knocked-down hero gets
 // back up when the wave is cleared, and the team loses only if both are down.
+// HARD MODE (co-op only) toughens the shipwreck: pirates hit 1 harder, every
+// wave has one more of them, and Iron Hook joins the last wave and comes back
+// for the Davy Jones fight. Every 3 seconds he marks two red spots, then his
+// chained hooks smash down there for 2 damage.
 namespace BlackKnight {
 using GameGfx::rgb;
 enum Stage { SELECT, ACTIVE, VICTORY, DEFEAT, LOBBY };
@@ -51,12 +55,17 @@ constexpr float superWindup = 1.5f, superRadius = 52;
 // or runs a little past where the player stood.
 constexpr float brockFlash = 1.2f, brockDashSpeed = 260, brockOvershoot = 60;
 constexpr int levelCount = 2;
+// Iron Hook, the hard-mode mini boss.
+constexpr int hookMaxHp = 8;
+constexpr float hookEvery = 3.0f, hookWarn = 1.3f, hookSpotRadius = 24, hookSlamTime = 0.4f;
 
 
 Stage stage = SELECT;
 int hero = KNIGHT;   // This console's pick; -1 while choosing in co-op.
 int level = 0;
+bool hard = false;   // Hard mode, chosen on the co-op hero screen.
 int bossMaxHp() { return level ? 12 : 10; }
+bool hardShip() { return hard && level == 0; }
 uint32_t lastFrame = 0;
 float camera = 0, shake = 0, banner = 0, goTimer = 0, endTimer = 0;
 int kos = 0;
@@ -70,7 +79,7 @@ struct Player {
   float superMeter, superTime, superX, superBanner, bufferTime;
   int superDir;
   uint8_t attackBuffer;                     // P2/P3 presses waiting to see if both come.
-  bool superHit[maxEnemies], superHitBoss;  // Each super hits a foe once.
+  bool superHit[maxEnemies], superHitBoss, superHitHook;  // Each super hits a foe once.
 } players[maxPlayers];
 int playerCount = 1, localIndex = 0;
 
@@ -90,6 +99,11 @@ struct Boss {
   float x, startX, lift; int hp, facing; float windup, rest, stun, flash, superTimer, charge, superX, slamFx, dying, walk, dash, daze;
   bool active, moving;
 } boss;
+
+struct Hook {
+  float x, walk, flash, stun, dying, timer, warn, slamFx, spot[2]; int hp, facing; bool active, moving;
+} hook;
+bool bossDown = false;  // The boss is beaten; Iron Hook may still be standing.
 
 int wave = 0, spawned = 0;
 bool waveActive = false;
@@ -135,6 +149,7 @@ const Frames captainFrames = {&Art::captainIdle, &Art::captainWalk1, &Art::capta
 const Frames thugFrames = {&Art::thugIdle, &Art::thugWalk1, &Art::thugWalk2, nullptr, nullptr, &Art::thugWindup, nullptr, &Art::thugHurt};
 const Frames bigThugFrames = {&Art::bigThugIdle, &Art::bigThugWalk1, &Art::bigThugWalk2, nullptr, nullptr, &Art::bigThugWindup, nullptr, &Art::bigThugHurt};
 const Frames brockFrames = {&Art::brockIdle, &Art::brockWalk1, &Art::brockWalk2, nullptr, nullptr, &Art::brockWindup, nullptr, &Art::brockHurt, &Art::brockDash};
+const Frames hookFrames = {&Art::hookIdle, &Art::hookWalk1, &Art::hookWalk2, nullptr, nullptr, nullptr, &Art::hookRaise, &Art::hookHurt};
 
 // An action pose if the character has one, otherwise standing or a walk step.
 const Image &frameFor(const Frames &f, Pose pose, float walk, bool moving) {
@@ -187,6 +202,28 @@ void drawBoss(int x) {
   shadow(x, floorY, s * max(0.4f, 1 - lift / 120.0f));
   drawFigure(frameFor(captainFrames, pose, boss.walk, boss.moving), x, floorY - lift, boss.facing);
   if (boss.flash > 0) hitFlash(x, floorY - lift, s);
+}
+
+// Iron Hook raises his hook while his red spots are showing.
+void drawHookBoss(int x, uint32_t now) {
+  const float s = 1.4f;
+  const Pose pose = hook.dying > 0 || hook.stun > 0 ? HURT : hook.warn > 0 ? RAISE : IDLE;
+  shadow(x, floorY, s);
+  drawFigure(frameFor(hookFrames, pose, hook.walk, hook.moving), x, floorY, hook.facing);
+  if (hook.warn > 0 && (now / 120) % 2) GameGfx::glow(x + hook.facing * 8, floorY - 92, 14, rgb(255,0,0));
+  if (hook.flash > 0) hitFlash(x, floorY, s);
+}
+
+// A big steel J hook hanging from a chain, its bottom at (x, y).
+void drawDropHook(int x, int y) {
+  const uint16_t steel = rgb(182,182,219), dark = rgb(109,109,146);
+  for (int cy = y - 34; cy > 32; cy -= 6) gameFrame.drawEllipse(x + 8, cy, 2, 3, dark);  // Chain.
+  gameFrame.fillRect(x + 6, y - 30, 5, 22, steel);                                       // Shank.
+  for (int a = 0; a <= 180; a += 10) {                                                     // The curve.
+    const float r = a * PI / 180;
+    gameFrame.fillCircle(x + (int)(8 * cosf(r)), y - 8 + (int)(8 * sinf(r)), 2, a > 60 && a < 120 ? TFT_WHITE : steel);
+  }
+  gameFrame.fillTriangle(x - 12, y - 6, x - 4, y - 6, x - 8, y - 17, steel);              // Point.
 }
 
 void drawBrock(int x, uint32_t now) {
@@ -290,6 +327,7 @@ void drawCity(int cam, uint32_t now) {
 
 // ---- Screens --------------------------------------------------------------
 const TouchButton coopButton = {232, 4, 84, 24};
+const TouchButton hardButton = {232, 4, 84, 24};  // Same spot, once in co-op.
 
 void header(const char *title) {
   GameGfx::gradient(0, 0, 320, 32, rgb(36,0,0), rgb(0,0,0));
@@ -300,7 +338,7 @@ void header(const char *title) {
   gameFrame.drawString("BACK", 13, 8, 2);
   if (title) {
     gameFrame.setTextColor(rgb(255,36,0));
-    gameFrame.drawCentreString(title, coop ? 186 : 150, 8, 2);
+    gameFrame.drawCentreString(title, coop ? 144 : 150, 8, 2);
   }
 }
 
@@ -313,13 +351,22 @@ void statBar(int x, int y, const char *label, float value, float most, uint16_t 
 
 void renderSelect() {
   GameGfx::gradient(0, 32, 320, 208, rgb(36,0,0), rgb(0,0,0));
-  header(coop ? "CO-OP: PICK YOUR HERO" : "BLACK KNIGHT");
+  header(coop ? "CO-OP: PICK A HERO" : "BLACK KNIGHT");
   if (!coop) {
     // Two consoles fight side by side.
     gameFrame.fillRoundRect(coopButton.x, coopButton.y, coopButton.w, coopButton.h, 6, rgb(109,0,109));
     gameFrame.drawRoundRect(coopButton.x, coopButton.y, coopButton.w, coopButton.h, 6, TFT_WHITE);
     gameFrame.setTextColor(TFT_WHITE);
     gameFrame.drawCentreString("CO-OP", coopButton.x + coopButton.w / 2, coopButton.y + 4, 2);
+  } else {
+    // Either player can switch hard mode on or off before the fight.
+    const TouchButton &b = hardButton;
+    gameFrame.fillRoundRect(b.x, b.y, b.w, b.h, 6, hard ? rgb(219,0,0) : rgb(54,18,18));
+    gameFrame.drawRoundRect(b.x, b.y, b.w, b.h, 6, hard ? rgb(255,219,0) : rgb(146,109,109));
+    gameFrame.drawRect(b.x + 5, b.y + 7, 10, 10, TFT_WHITE);
+    if (hard) gameFrame.fillRect(b.x + 7, b.y + 9, 6, 6, rgb(255,219,0));
+    gameFrame.setTextColor(hard ? TFT_WHITE : rgb(182,146,146));
+    gameFrame.drawCentreString("HARD MODE", b.x + 49, b.y + 4, 2);
   }
   for (int i = 0; i < 3; ++i) {
     const TouchButton &b = heroCards[i];
@@ -378,8 +425,16 @@ void hud() {
     char text[24];
     snprintf(text, sizeof(text), "KOs %d", kos);
     gameFrame.setTextColor(rgb(255,219,85));
-    gameFrame.drawRightString(level ? "CITY STREETS" : "SHIPWRECK", 314, 4, 1);
+    gameFrame.drawRightString(level ? "CITY STREETS" : hard ? "SHIPWRECK - HARD" : "SHIPWRECK", 314, 4, 1);
     gameFrame.drawRightString(text, 314, 16, 1);
+  }
+  // Iron Hook's health, under the header.
+  if (hook.active) {
+    GameGfx::darkenRect(198, 33, 122, 12);
+    gameFrame.setTextColor(rgb(182,182,255));
+    gameFrame.drawString("IRON HOOK", 202, 35, 1);
+    for (int i = 0; i < hookMaxHp; ++i)
+      gameFrame.fillRect(258 + i * 7, 35, 5, 8, i < hook.hp ? rgb(182,182,255) : rgb(36,36,73));
   }
   // The partner's status runs along the bottom.
   if (playerCount > 1) {
@@ -450,6 +505,23 @@ void renderLevel(uint32_t now) {
     gameFrame.drawEllipse(cx, floorY, (int)superRadius - 1, 10, pulse ? rgb(255,73,0) : rgb(255,0,0));
     gameFrame.drawEllipse(cx, floorY, (int)(superRadius * (1 - boss.charge / superWindup)), 5, rgb(255,73,85));
   }
+  // Iron Hook's two red spots, then his hooks smashing down onto them.
+  if (hook.active && hook.warn > 0)
+    for (float spot : hook.spot) {
+      const int cx = (int)spot - cam, r = (int)hookSpotRadius;
+      GameGfx::darkenEllipse(cx, floorY, r, 8);
+      gameFrame.fillEllipse(cx, floorY, r - 4, 5, (now / 120) % 2 ? rgb(219,0,0) : rgb(146,0,0));
+      gameFrame.drawEllipse(cx, floorY, r, 8, rgb(255,36,36));
+      gameFrame.drawEllipse(cx, floorY, (int)(r * hook.warn / hookWarn) + 2, 3, rgb(255,182,182));
+      if (hook.warn < 0.25f) drawDropHook(cx, floorY - (int)(hook.warn / 0.25f * 170));  // Falling...
+    }
+  if (hook.slamFx > 0)
+    for (float spot : hook.spot) {
+      const int cx = (int)spot - cam;
+      drawDropHook(cx, floorY);  // ...and smashed into the deck.
+      const int r = (int)((hookSlamTime - hook.slamFx) * 90) + 8;
+      gameFrame.drawEllipse(cx, floorY, r, r / 5 + 2, rgb(255,182,0));
+    }
   if (boss.slamFx > 0) {
     const int cx = (int)boss.superX - cam, r = (int)((0.5f - boss.slamFx) * 180) + 10;
     gameFrame.drawEllipse(cx, floorY, r, r / 5 + 2, rgb(255,182,0));
@@ -464,6 +536,7 @@ void renderLevel(uint32_t now) {
     if (level) drawBrock((int)boss.x - cam, now);
     else drawBoss((int)boss.x - cam);
   }
+  if (hook.active && (hook.dying <= 0 || (now / 80) % 2)) drawHookBoss((int)hook.x - cam, now);
   for (const Enemy &e : enemies)
     if (e.active && (e.dying <= 0 || (now / 60) % 2)) {
       drawEnemy(e, (int)e.x - cam);
@@ -500,8 +573,9 @@ void renderLevel(uint32_t now) {
     gameFrame.fillRoundRect(30, 40, 260, 24, 8, rgb(0,0,0));
     gameFrame.drawRoundRect(30, 40, 260, 24, 8, rgb(146,0,0));
     gameFrame.setTextColor(TFT_WHITE);
-    const char *text = boss.active ? (level ? "BROCK STEPS OUT OF THE ALLEY!" : "DAVY JONES RISES FROM THE DEEP!")
-                     : level ? "LEVEL 2: CITY STREETS" : "P0/P1 MOVE  P2 PUNCH  P3 KICK";
+    const char *text = boss.active ? (level ? "BROCK STEPS OUT OF THE ALLEY!" : hook.active ? "DAVY JONES AND IRON HOOK!" : "DAVY JONES RISES FROM THE DEEP!")
+                     : hook.active ? "IRON HOOK! DODGE THE RED SPOTS!"
+                     : level ? "LEVEL 2: CITY STREETS" : hard ? "HARD MODE! PIRATES HIT HARDER" : "P0/P1 MOVE  P2 PUNCH  P3 KICK";
     gameFrame.drawCentreString(text, 160, 46, 2);
   } else if (me.superBanner > 0) {
     gameFrame.fillRoundRect(30, 40, 260, 24, 8, rgb(36,0,73));
@@ -520,7 +594,7 @@ void renderLevel(uint32_t now) {
     gameFrame.fillRoundRect(26, 62, 268, 146, 12, rgb(36,0,0));
     gameFrame.drawRoundRect(26, 62, 268, 146, 12, rgb(255,36,0));
     gameFrame.setTextColor(stage == VICTORY ? rgb(255,219,0) : rgb(255,73,85));
-    gameFrame.drawCentreString(stage == VICTORY ? (level ? "CITY CLEARED!" : "SHIPWRECK CLEARED!") : "KNOCKED OUT", 160, 76, 4);
+    gameFrame.drawCentreString(stage == VICTORY ? (level ? "CITY CLEARED!" : hard ? "HARD MODE CLEARED!" : "SHIPWRECK CLEARED!") : "KNOCKED OUT", 160, 76, 4);
     char line[48];
     if (playerCount > 1) snprintf(line, sizeof(line), "TEAM  -  %d %s KO'd", kos, level ? "thugs" : "pirates");
     else snprintf(line, sizeof(line), "%s  -  %d %s KO'd", heroes[me.hero].name, kos, level ? "thugs" : "pirates");
@@ -588,12 +662,36 @@ void startFight(int chosen, int partner, int lvl) {
   for (Spark &s : sparks) s.t = 0;
   boss = {};
   boss.hp = bossMaxHp(); boss.facing = -1;
+  hook = {};
+  bossDown = false;
   camera = shake = goTimer = endTimer = 0;
   banner = 3.5f; kos = 0;
   wave = spawned = 0; waveActive = false; spawnTimer = 0;
   lastFrame = millis();
   pendingPresses = 0;
   remoteHeld = remotePressed = 0;
+}
+
+// Hard mode adds a pirate to every wave.
+int waveTotal(int w) { return waveSize[w] + (hardShip() ? 1 : 0); }
+
+void spawnHook(float x) {
+  hook = {};
+  hook.x = x; hook.hp = hookMaxHp; hook.facing = -1;
+  hook.timer = 2.0f;  // A moment to see him before the first spots.
+  hook.active = true;
+  banner = 2.5f;
+  sfx(GameAudio::Warning);
+}
+
+void hitHook(bool kick, int facing) {
+  if (!hook.active || hook.dying > 0) return;
+  hook.hp--;
+  hook.flash = 0.15f;
+  hook.stun = 0.25f;
+  hook.x += facing * (kick ? 8 : 4);
+  spark(hook.x - facing * 8, floorY - (kick ? 36 : 56));
+  if (hook.hp <= 0) { hook.dying = 1.2f; hook.warn = 0; ++kos; sfx(GameAudio::Crash); }
 }
 
 void spawnEnemy() {
@@ -643,6 +741,10 @@ void attack(Player &p, bool kick) {
     const float dx = (boss.x - p.x) * p.facing;
     if (dx > -8 && dx < reach + 14) { hitBoss(kick, p.facing); landed = true; }
   }
+  if (hook.active && hook.dying <= 0) {
+    const float dx = (hook.x - p.x) * p.facing;
+    if (dx > -8 && dx < reach + 10) { hitHook(kick, p.facing); landed = true; }
+  }
   if (landed) {
     sfx(GameAudio::Hit);
     if (p.superMeter < superNeed && ++p.superMeter >= superNeed) p.superBanner = 2.0f;
@@ -664,11 +766,17 @@ void superStrikeBoss(Player &p, int damage) {
   for (int k = 0; k < damage; ++k) hitBoss(true, p.superDir);
 }
 
+void superStrikeHook(Player &p, int damage) {
+  if (p.superHitHook || !hook.active || hook.dying > 0) return;
+  p.superHitHook = true;
+  for (int k = 0; k < damage; ++k) hitHook(true, p.superDir);
+}
+
 void startSuper(Player &p) {
   p.superMeter = 0;
   p.superDir = p.facing;
   p.superX = p.x;
-  p.superHitBoss = false;
+  p.superHitBoss = p.superHitHook = false;
   for (bool &h : p.superHit) h = false;
   p.superBanner = 1.2f;
   p.attackKind = p.hero != KNIGHT;
@@ -691,6 +799,7 @@ void startSuper(Player &p) {
       if (e.dying <= 0) { e.stun = 2.5f; e.windup = 0; }
     }
     if (boss.active && fabsf(boss.x - p.x) < 170) superStrikeBoss(p, 2);
+    if (hook.active && fabsf(hook.x - p.x) < 170) { superStrikeHook(p, 1); hook.stun = 2.0f; }
     sfx(GameAudio::Crash);
   } else {
     // Spade dashes forward, invincible, kicking everything on the way.
@@ -710,6 +819,7 @@ void updateSuper(Player &p, float dt, float minX, float maxX) {
     for (int i = 0; i < maxEnemies; ++i)
       if (fabsf(enemies[i].x - p.superX) < 20) superStrikeEnemy(p, i, 2);
     if (boss.lift < 30 && fabsf(boss.x - p.superX) < 26) superStrikeBoss(p, 2);
+    if (fabsf(hook.x - p.superX) < 24) superStrikeHook(p, 2);
     if (p.superX < camera - 40 || p.superX > camera + 360) p.superTime = 0;
   } else if (p.hero == SPADE) {
     p.facing = p.superDir;
@@ -718,6 +828,7 @@ void updateSuper(Player &p, float dt, float minX, float maxX) {
     for (int i = 0; i < maxEnemies; ++i)
       if (fabsf(enemies[i].x - p.x) < 26) superStrikeEnemy(p, i, 2);
     if (boss.lift < 20 && fabsf(boss.x - p.x) < 32) superStrikeBoss(p, 2);
+    if (fabsf(hook.x - p.x) < 30) superStrikeHook(p, 2);
   }
 }
 
@@ -742,7 +853,7 @@ void updateEnemies(float dt) {
     if (e.windup > 0) {
       e.windup -= dt;
       if (e.windup <= 0) {
-        if (fabsf(dist) < reach) hurtPlayer(*target, e.type ? 2 : 1, e.x);
+        if (fabsf(dist) < reach) hurtPlayer(*target, (e.type ? 2 : 1) + (hardShip() ? 1 : 0), e.x);
         e.rest = e.type ? 0.9f : 0.7f;
       }
       continue;
@@ -768,6 +879,58 @@ void updateEnemies(float dt) {
 void hurtNear(float x, float range, int amount, float from) {
   for (int i = 0; i < playerCount; ++i)
     if (alive(players[i]) && fabsf(players[i].x - x) < range) hurtPlayer(players[i], amount, from);
+}
+
+// Iron Hook: every few seconds he marks two red spots, one under the nearest
+// hero, then smashes his hooks down onto them. Being on a spot costs 2 health.
+void pickHookSpots(float lo, float hi) {
+  Player *t = nearest(hook.x);
+  const float a = t ? t->x : hook.x;
+  float b = a;
+  for (int i = 0; i < playerCount; ++i)
+    if (&players[i] != t && alive(players[i]) && fabsf(players[i].x - a) > hookSpotRadius * 2) b = players[i].x;
+  if (b == a) b = a + (random(2) ? 1 : -1) * random(60, 110);  // Alone: the second lands nearby.
+  b = constrain(b, lo, hi);
+  if (fabsf(b - a) < hookSpotRadius * 2) b = a + (a - lo > hi - a ? -1 : 1) * hookSpotRadius * 2.5f;
+  hook.spot[0] = constrain(a, lo, hi);
+  hook.spot[1] = constrain(b, lo, hi);
+}
+
+void updateHook(float dt, float lo, float hi) {
+  if (!hook.active) return;
+  hook.moving = false;
+  hook.flash = max(0.0f, hook.flash - dt);
+  hook.slamFx = max(0.0f, hook.slamFx - dt);
+  if (hook.dying > 0) {
+    hook.dying -= dt;
+    if (hook.dying <= 0) hook.active = false;
+    return;
+  }
+  hook.timer -= dt;
+  if (hook.warn > 0) {
+    hook.warn -= dt;
+    if (hook.warn <= 0) {
+      hook.slamFx = hookSlamTime; shake = 0.25f;
+      sfx(GameAudio::Crash);
+      for (int i = 0; i < playerCount; ++i) {
+        Player &p = players[i];
+        for (float spot : hook.spot)
+          if (alive(p) && fabsf(p.x - spot) < hookSpotRadius) { hurtPlayer(p, 2, spot); break; }
+      }
+    }
+  } else if (hook.timer <= 0) {
+    hook.timer = hookEvery;
+    hook.warn = hookWarn;
+    pickHookSpots(lo, hi);
+    sfx(GameAudio::Warning);
+  }
+  if (hook.stun > 0) { hook.stun -= dt; return; }
+  Player *target = nearest(hook.x);
+  if (!target || hook.warn > 0) return;  // He stands still with his hook raised.
+  const float dist = target->x - hook.x;
+  hook.facing = dist >= 0 ? 1 : -1;
+  if (fabsf(dist) > 40) { hook.x += hook.facing * 32 * dt; hook.walk += dt * 8; hook.moving = true; }
+  hook.x = constrain(hook.x, lo, hi);
 }
 
 // Brock: heavy punches, and a charge he warns about by flashing red.
@@ -827,7 +990,7 @@ void updateBoss(float dt) {
   boss.slamFx = max(0.0f, boss.slamFx - dt);
   if (boss.dying > 0) {
     boss.dying -= dt;
-    if (boss.dying <= 0) { boss.active = false; stage = VICTORY; sfx(GameAudio::Win); }
+    if (boss.dying <= 0) { boss.active = false; bossDown = true; }
     return;
   }
   if (level) { updateBrock(dt); return; }
@@ -918,7 +1081,7 @@ void step(float dt, const uint8_t *held, const uint8_t *pressed) {
   for (Spark &s : sparks) s.t = max(0.0f, s.t - dt);
 
   // Heroes stay on screen; a team also can't wander apart past its edges.
-  const bool locked = waveActive || boss.active || playerCount > 1;
+  const bool locked = waveActive || boss.active || bossDown || playerCount > 1;
   const float minX = locked ? camera + 12 : 12;
   const float maxX = waveActive || playerCount > 1 ? min(levelEnd - 20, camera + 308) : levelEnd - 20;
   for (int i = 0; i < playerCount; ++i) controlPlayer(players[i], dt, held[i], pressed[i], minX, maxX);
@@ -928,34 +1091,39 @@ void step(float dt, const uint8_t *held, const uint8_t *pressed) {
     if (alive(players[i])) { lo = min(lo, players[i].x); hi = max(hi, players[i].x); }
 
   // Waves lock the camera until every pirate in them is down.
-  if (!waveActive && !boss.active && wave < waveCount && hi >= waveAt[wave]) {
+  if (!waveActive && !boss.active && !bossDown && wave < waveCount && hi >= waveAt[wave]) {
     waveActive = true; spawned = 0; spawnTimer = 0.3f;
+    // Hard mode: Iron Hook crashes the last wave.
+    if (hardShip() && wave == waveCount - 1) spawnHook(camera + 300);
   }
   if (waveActive) {
     int aliveCount = 0;
     for (const Enemy &e : enemies) if (e.active) ++aliveCount;
     spawnTimer -= dt;
-    if (spawned < waveSize[wave] && aliveCount < maxAlive && spawnTimer <= 0) { spawnEnemy(); spawnTimer = 0.9f; }
-    if (spawned >= waveSize[wave] && aliveCount == 0) {
+    if (spawned < waveTotal(wave) && aliveCount < maxAlive && spawnTimer <= 0) { spawnEnemy(); spawnTimer = 0.9f; }
+    if (spawned >= waveTotal(wave) && aliveCount == 0 && !hook.active) {
       waveActive = false; ++wave; goTimer = 2.5f;
       // A knocked-down partner gets back up once the wave is cleared.
       for (int i = 0; i < playerCount; ++i)
         if (!alive(players[i])) { players[i].hp = 3; players[i].immunity = 1.5f; players[i].x = (lo + hi) / 2; }
     }
-  } else if (!boss.active && hi > 0) {
+  } else if (!boss.active && !bossDown && hi > 0) {
     const float want = playerCount > 1 ? (lo + hi) / 2 - 150 : hi - 130;
     camera = constrain(constrain(want, hi - 300, lo - 20), 0.0f, arenaStart);
   }
-  if (!boss.active && wave >= waveCount && hi >= arenaStart + 40) {
+  if (!boss.active && !bossDown && wave >= waveCount && hi >= arenaStart + 40) {
     boss.active = true; boss.x = levelEnd - 60; boss.superTimer = 4; boss.hp = bossMaxHp();
+    // Hard mode: Iron Hook is back for the Davy Jones fight.
+    if (hardShip()) spawnHook(levelEnd - 130);
     banner = 2.5f;
     sfx(GameAudio::Warning);
   }
-  if (boss.active) {
-    camera += (arenaStart - camera) * min(1.0f, dt * 4);
-    updateBoss(dt);
-  }
+  if (boss.active || bossDown) camera += (arenaStart - camera) * min(1.0f, dt * 4);
+  if (boss.active) updateBoss(dt);
+  updateHook(dt, camera + 20, min(levelEnd - 20, camera + 300));
   updateEnemies(dt);
+  // The level is won once the boss and Iron Hook are both beaten.
+  if (bossDown && !hook.active && stage == ACTIVE) { stage = VICTORY; sfx(GameAudio::Win); }
 }
 
 // ---- Co-op link ---------------------------------------------------------------
@@ -973,6 +1141,7 @@ struct __attribute__((packed)) Snapshot {
   SnapEnemy enemies[maxEnemies];
   int16_t bossX, bossSuperX; uint8_t bossLift, bossHp, bossWalk, bossFlags, bossCharge, bossSlam;
   int16_t sparkX[maxSparks]; uint8_t sparkY[maxSparks], sparkT[maxSparks];
+  int16_t hookX, hookSpot[2]; uint8_t hookHp, hookWalk, hookFlags, hookWarn, hookSlam;
 };
 
 uint8_t pack100(float v) { return (uint8_t)constrain((int)(v * 100), 0, 255); }
@@ -982,7 +1151,7 @@ void sendSnapshot() {
   Snapshot s = {};
   s.kind = 'W'; s.stage = stage; s.level = level; s.kos = min(kos, 255);
   s.banner = pack100(banner / 4); s.goTimer = pack100(goTimer / 4); s.shake = pack100(shake);
-  s.flags = (waveActive ? 1 : 0) | (boss.active ? 2 : 0);
+  s.flags = (waveActive ? 1 : 0) | (boss.active ? 2 : 0) | (hard ? 4 : 0);
   for (int i = 0; i < 3; ++i) s.sounds[i] = i < soundCount ? soundQueue[i] : 255;
   soundCount = 0;
   s.playerCount = playerCount;
@@ -1012,13 +1181,18 @@ void sendSnapshot() {
   for (int i = 0; i < maxSparks; ++i) {
     s.sparkX[i] = (int16_t)sparks[i].x; s.sparkY[i] = (uint8_t)sparks[i].y; s.sparkT[i] = pack100(sparks[i].t);
   }
+  s.hookX = (int16_t)hook.x; s.hookSpot[0] = (int16_t)hook.spot[0]; s.hookSpot[1] = (int16_t)hook.spot[1];
+  s.hookHp = hook.hp; s.hookWalk = packWalk(hook.walk);
+  s.hookFlags = (hook.active ? 1 : 0) | (hook.dying > 0 ? 2 : 0) | (hook.stun > 0 ? 4 : 0) | (hook.flash > 0 ? 8 : 0) |
+                (hook.moving ? 16 : 0) | (hook.facing > 0 ? 32 : 0);
+  s.hookWarn = pack100(hook.warn); s.hookSlam = pack100(hook.slamFx);
   NetLink::sendFast(&s, sizeof(s));
 }
 
 void applySnapshot(const Snapshot &s) {
   stage = (Stage)s.stage; level = s.level; kos = s.kos;
   banner = s.banner * 4 / 100.0f; goTimer = s.goTimer * 4 / 100.0f; shake = s.shake / 100.0f;
-  waveActive = s.flags & 1; boss.active = s.flags & 2;
+  waveActive = s.flags & 1; boss.active = s.flags & 2; hard = s.flags & 4;
   for (uint8_t sound : s.sounds) if (sound != 255) GameAudio::play((GameAudio::Effect)sound);
   playerCount = constrain((int)s.playerCount, 1, maxPlayers);
   camera = s.camera;
@@ -1047,6 +1221,11 @@ void applySnapshot(const Snapshot &s) {
   boss.moving = s.bossFlags & 16; boss.daze = (s.bossFlags & 32) ? 0.1f : 0; boss.facing = (s.bossFlags & 64) ? 1 : -1;
   boss.charge = s.bossCharge / 100.0f; boss.slamFx = s.bossSlam / 100.0f;
   for (int i = 0; i < maxSparks; ++i) { sparks[i].x = s.sparkX[i]; sparks[i].y = s.sparkY[i]; sparks[i].t = s.sparkT[i] / 100.0f; }
+  hook.x = s.hookX; hook.spot[0] = s.hookSpot[0]; hook.spot[1] = s.hookSpot[1];
+  hook.hp = s.hookHp; hook.walk = s.hookWalk / 40.0f;
+  hook.active = s.hookFlags & 1; hook.dying = (s.hookFlags & 2) ? 0.5f : 0; hook.stun = (s.hookFlags & 4) ? 0.1f : 0;
+  hook.flash = (s.hookFlags & 8) ? 0.1f : 0; hook.moving = s.hookFlags & 16; hook.facing = (s.hookFlags & 32) ? 1 : -1;
+  hook.warn = s.hookWarn / 100.0f; hook.slamFx = s.hookSlam / 100.0f;
 }
 
 void leaveCoop() {
@@ -1055,6 +1234,7 @@ void leaveCoop() {
   localIndex = 0;
   playerCount = 1;
   partnerHero = -1;
+  hard = false;
   if (hero < 0) hero = KNIGHT;
   stage = SELECT;
 }
@@ -1062,8 +1242,8 @@ void leaveCoop() {
 // The host starts (or restarts) the fight and tells the other console.
 void hostStart(int lvl) {
   startFight(hero, partnerHero, lvl);
-  const uint8_t msg[4] = {'S', (uint8_t)hero, (uint8_t)partnerHero, (uint8_t)lvl};
-  NetLink::send(msg, 4);
+  const uint8_t msg[5] = {'S', (uint8_t)hero, (uint8_t)partnerHero, (uint8_t)lvl, (uint8_t)hard};
+  NetLink::send(msg, 5);
 }
 
 // Win: on to the next level, or back to the first after the last one.
@@ -1080,7 +1260,10 @@ void pollCoop(uint32_t now) {
       partnerHero = m.data[1] % 3;
       if (!coopClient && hero >= 0 && stage == SELECT) hostStart(0);
     } else if (kind == 'S' && m.len >= 4 && coopClient) {
+      hard = m.len >= 5 && m.data[4];
       startFight(m.data[1] % 3, m.data[2] % 3, m.data[3] % levelCount);
+    } else if (kind == 'D' && m.len >= 2 && stage == SELECT) {
+      hard = m.data[1];  // The partner switched hard mode.
     } else if (kind == 'R' && !coopClient && (stage == VICTORY || stage == DEFEAT)) {
       hostStart(nextLevel());
     } else if (kind == 'I' && m.len >= 4 && !coopClient) {
@@ -1103,7 +1286,7 @@ int navItems(const TouchButton **items) {
   if (coop && NetLink::lost()) { items[0] = &NetLink::okButton; return 1; }
   if (stage == SELECT) {
     for (int i = 0; i < 3; ++i) items[n++] = &heroCards[i];
-    if (!coop) items[n++] = &coopButton;
+    items[n++] = coop ? &hardButton : &coopButton;
   } else if (stage != ACTIVE) { items[n++] = &retryButton; items[n++] = &menuButton; }
   return n;
 }
@@ -1163,9 +1346,17 @@ void updateBlackKnight(uint32_t now, bool tapped, uint16_t x, uint16_t y, uint8_
       render();
       return;
     }
+    if (tapped && coop && hardButton.contains(x, y)) {
+      hard = !hard;
+      const uint8_t msg[2] = {'D', (uint8_t)hard};
+      NetLink::send(msg, 2);
+      GameAudio::play(hard ? GameAudio::Warning : GameAudio::Click);
+      render();
+      return;
+    }
     for (int i = 0; i < 3; ++i)
       if (tapped && heroCards[i].contains(x, y)) {
-        if (!coop) { hero = i; startFight(i, -1, 0); return; }
+        if (!coop) { hero = i; hard = false; startFight(i, -1, 0); return; }
         if (hero >= 0) break;  // Already picked; waiting for the partner.
         hero = i;
         const uint8_t msg[2] = {'H', (uint8_t)i};

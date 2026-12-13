@@ -591,6 +591,46 @@
     3,
     118
    ]
+  },
+  {
+   "file": "blackknight/hook_idle.png",
+   "name": "hookIdle",
+   "anchor": [
+    21,
+    82
+   ]
+  },
+  {
+   "file": "blackknight/hook_walk1.png",
+   "name": "hookWalk1",
+   "anchor": [
+    27,
+    80
+   ]
+  },
+  {
+   "file": "blackknight/hook_walk2.png",
+   "name": "hookWalk2",
+   "anchor": [
+    23,
+    80
+   ]
+  },
+  {
+   "file": "blackknight/hook_raise.png",
+   "name": "hookRaise",
+   "anchor": [
+    21,
+    106
+   ]
+  },
+  {
+   "file": "blackknight/hook_hurt.png",
+   "name": "hookHurt",
+   "anchor": [
+    42,
+    79
+   ]
   }
  ],
  "RoadTripArt": [

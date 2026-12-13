@@ -4,50 +4,74 @@
 #include <esp_wifi.h>
 #include <esp_mac.h>
 
-// Console-to-console link for the two-console games, with a shared lobby
-// screen. One console hosts and the other joins NEARBY: ESP-NOW, straight
+// Console-to-console link for the multi-console games, with a shared lobby
+// screen. One console hosts and the others join NEARBY: ESP-NOW, straight
 // between consoles with no router. The radio is only on while linking or
 // playing, so its memory is free the rest of the time.
+//
+// Two-player games call begin(tag): the host links with the first console
+// that joins. Group games call beginGroup(tag, players, info): up to 3
+// consoles join the host's lobby, which lists them, and the host taps START.
+// The host is player 0 and guests are 1, 2, 3 in the order they joined.
+// Guests only talk to the host, which passes each guest's messages on to the
+// other guests, so every console sees messages in the same order. If a guest
+// goes quiet the host carries on, and dropped() says which player left.
 //
 // Each game has a three-letter tag so consoles only see hosts of the same
 // game. Games send two kinds of messages:
 //   send()     - delivered once and in order (moves, choices).
 //   sendFast() - may be lost; for things replaced many times a second
 //                (button states, positions).
-// A ping every second keeps the link alive; after 10 quiet seconds, or when
-// the other console leaves, the state becomes LOST.
+// A ping every second keeps the link alive. A guest whose host has been quiet
+// for 10 seconds, or has left, becomes LOST; so does a two-player host.
 namespace NetLink {
 using GameGfx::rgb;
 
-enum State : uint8_t { CLOSED, CHOOSE, HOSTING, SEARCHING, CONNECTED, LOST };
-enum Kind : uint8_t { K_HOST = 1, K_JOIN, K_WELCOME, K_ACK, K_DATA, K_FAST, K_PING, K_BYE };
+// Two-player games never reach WAITING, so their states keep these numbers.
+enum State : uint8_t { CLOSED, CHOOSE, HOSTING, SEARCHING, CONNECTED, LOST, WAITING };
+enum Kind : uint8_t { K_HOST = 1, K_JOIN, K_WELCOME, K_ACK, K_DATA, K_FAST, K_PING, K_BYE, K_START };
 enum Event { NO_EVENT, CANCELLED, JOINED };
 constexpr uint8_t nearbyChannel = 1;
 constexpr int headerSize = 6, maxPayload = 200;  // ESP-NOW carries up to 250 bytes.
+constexpr int maxGuests = 3, maxInfo = 8, outboxSize = 8;
+constexpr uint32_t quietLimit = 10000;
 
-struct Addr { uint8_t mac[6]; };
-struct Message { bool reliable; uint8_t len; uint8_t data[maxPayload]; };
+// from: the player who sent it. A guest sees everything as from the host (0),
+// so games that need the original sender put it in the message.
+struct Message { bool reliable; uint8_t from, len; uint8_t data[maxPayload]; };
 
 State state = CLOSED;
 bool isHost = false;
-uint32_t seed = 0;            // Shared random seed, chosen by the host.
+uint32_t seed = 0;                 // Shared random seed, chosen by the host.
 const char *lostReason = "";
+int playerIndex = 0, playerCount = 2;  // Known once the game starts.
+uint8_t startInfo[maxInfo];        // The host game's setup, passed to guests at START.
+int maxPlayers = 2;
 
 char tag[4] = "";
 bool radioOpen = false, joining = false, joinedEvent = false;
-Addr peer, joinTarget;
-struct Found { Addr addr; char name[20]; uint32_t seen; };
+uint8_t joinTarget[6];
+struct Found { uint8_t mac[6]; char name[20]; uint32_t seen; };
 Found found[4];
 int foundCount = 0;
-uint32_t lastBeacon = 0, lastHeard = 0, lastPing = 0, lastJoin = 0, sentAt = 0;
+uint32_t lastBeacon = 0, lastJoin = 0;
 char note[40] = "";
 
 struct Outgoing { uint16_t seq; uint8_t len; uint8_t bytes[headerSize + maxPayload]; };
-Outgoing outbox[8];
-int outCount = 0;
-uint16_t outSeq = 0, inSeq = 0;
+// A linked console: a guest has one (the host); the host has one per guest.
+struct Peer {
+  uint8_t mac[6];
+  char name[20];
+  bool active;
+  Outgoing outbox[outboxSize];
+  int outCount;
+  uint16_t outSeq, inSeq;
+  uint32_t lastHeard, lastPing, sentAt;
+} peers[maxGuests];
+int peerCount = 0;
 Message inbox[8];
 int inHead = 0, inTail = 0;
+int droppedQueue[maxGuests], droppedCount = 0;
 
 const uint8_t broadcastMac[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 // ESP-NOW delivers packets on the Wi-Fi task; they wait here for the game loop.
@@ -59,8 +83,16 @@ portMUX_TYPE rawLock = portMUX_INITIALIZER_UNLOCKED;
 const TouchButton backButton = {8, 6, 60, 25};
 const TouchButton hostButton = {40, 96, 118, 44}, joinButton = {162, 96, 118, 44};
 const TouchButton cancelButton = {100, 200, 120, 30};
+const TouchButton startButton = {40, 200, 116, 30}, groupCancel = {164, 200, 116, 30};
 const TouchButton okButton = {110, 140, 100, 30};
 TouchButton foundButtons[4];
+
+bool group() { return maxPlayers > 2; }
+int activeGuests() {
+  int n = 0;
+  for (int i = 0; i < peerCount; ++i) n += peers[i].active;
+  return n;
+}
 
 // ---- Radio --------------------------------------------------------------------------------
 void onNowReceive(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
@@ -76,7 +108,7 @@ void onNowReceive(const esp_now_recv_info_t *info, const uint8_t *data, int len)
   portEXIT_CRITICAL(&rawLock);
 }
 
-bool sameAddr(const Addr &a, const Addr &b) { return !memcmp(a.mac, b.mac, 6); }
+bool sameMac(const uint8_t *a, const uint8_t *b) { return !memcmp(a, b, 6); }
 
 void addNowPeer(const uint8_t *mac) {
   if (esp_now_is_peer_exist(mac)) return;
@@ -87,19 +119,19 @@ void addNowPeer(const uint8_t *mac) {
   esp_now_add_peer(&info);
 }
 
-void sendTo(const Addr &to, const uint8_t *bytes, int len) {
+void sendRaw(const uint8_t *mac, const uint8_t *bytes, int len) {
   if (!radioOpen) return;
-  addNowPeer(to.mac);
-  esp_now_send(to.mac, bytes, len);
+  addNowPeer(mac);
+  esp_now_send(mac, bytes, len);
 }
 
-bool receiveRaw(uint8_t *buf, int &len, Addr &from) {
+bool receiveRaw(uint8_t *buf, int &len, uint8_t *mac) {
   if (!radioOpen) return false;
   bool got = false;
   portENTER_CRITICAL(&rawLock);
   if (rawTail != rawHead) {
     const RawPacket &p = rawQueue[rawTail];
-    memcpy(from.mac, p.mac, 6);
+    memcpy(mac, p.mac, 6);
     memcpy(buf, p.data, p.len);
     len = p.len;
     rawTail = (rawTail + 1) % 8;
@@ -153,33 +185,86 @@ int makePacket(uint8_t *out, Kind kind, uint16_t seq, const void *payload, int l
   return headerSize + len;
 }
 
-void sendKind(const Addr &to, Kind kind, uint16_t seq = 0, const void *payload = nullptr, int len = 0) {
+void sendKind(const uint8_t *mac, Kind kind, uint16_t seq = 0, const void *payload = nullptr, int len = 0) {
   uint8_t bytes[headerSize + maxPayload];
-  sendTo(to, bytes, makePacket(bytes, kind, seq, payload, min(len, maxPayload)));
+  sendRaw(mac, bytes, makePacket(bytes, kind, seq, payload, min(len, maxPayload)));
 }
 
-void pushInbox(bool reliable, const uint8_t *data, int len) {
+// Reliable messages wait in the peer's outbox, one in flight at a time,
+// resent until the peer acknowledges them.
+void queueReliable(Peer &p, Kind kind, const void *data, int len, uint32_t now) {
+  if (!p.active || p.outCount >= outboxSize) return;
+  Outgoing &o = p.outbox[p.outCount++];
+  o.seq = ++p.outSeq;
+  o.len = makePacket(o.bytes, kind, o.seq, data, min(len, maxPayload));
+  if (p.outCount == 1) { sendRaw(p.mac, o.bytes, o.len); p.sentAt = now; }
+}
+
+void pushInbox(bool reliable, int from, const uint8_t *data, int len) {
   int next = (inHead + 1) % 8;
   if (next == inTail) inTail = (inTail + 1) % 8;  // Full: drop the oldest.
   Message &m = inbox[inHead];
   m.reliable = reliable;
+  m.from = from;
   m.len = min(len, maxPayload);
   memcpy(m.data, data, m.len);
   inHead = next;
 }
 
-void resetSession(uint32_t now) {
-  outCount = 0; outSeq = 0; inSeq = 0;
-  inHead = inTail = 0;
-  lastHeard = lastPing = now;
+Peer *peerFor(const uint8_t *mac) {
+  for (int i = 0; i < peerCount; ++i) if (peers[i].active && sameMac(peers[i].mac, mac)) return &peers[i];
+  return nullptr;
+}
+int slotOf(const Peer &p) { return isHost ? (int)(&p - peers) + 1 : 0; }
+
+void resetPeer(Peer &p, const uint8_t *mac, const char *name, uint32_t now) {
+  memset(&p, 0, sizeof(p));
+  memcpy(p.mac, mac, 6);
+  strncpy(p.name, name, sizeof(p.name) - 1);
+  p.active = true;
+  p.lastHeard = p.lastPing = now;
+}
+
+void dropPeer(Peer &p, const char *reason) {
+  if (!p.active) return;
+  p.active = false;
+  p.outCount = 0;
+  if (!isHost) { state = LOST; lostReason = reason; return; }
+  if (state == HOSTING) {
+    // Still in the lobby: take them off the list.
+    const int i = &p - peers;
+    for (int k = i + 1; k < peerCount; ++k) peers[k - 1] = peers[k];
+    --peerCount;
+  } else if (state == CONNECTED) {
+    if (droppedCount < maxGuests) droppedQueue[droppedCount++] = slotOf(p);
+    if (!group()) { state = LOST; lostReason = reason; }
+  }
+}
+
+// A reliable message has arrived in order.
+void deliver(Peer &p, Kind kind, const uint8_t *payload, int size, uint32_t now) {
+  if (kind == K_START) {
+    if (state != WAITING || size < 2) return;
+    playerIndex = payload[0];
+    playerCount = payload[1];
+    memset(startInfo, 0, sizeof(startInfo));
+    memcpy(startInfo, payload + 2, min(size - 2, maxInfo));
+    state = CONNECTED;
+    joinedEvent = true;
+    return;
+  }
+  if (state != CONNECTED) return;
+  pushInbox(true, slotOf(p), payload, size);
+  if (isHost && group())
+    for (int i = 0; i < peerCount; ++i)
+      if (&peers[i] != &p) queueReliable(peers[i], K_DATA, payload, size, now);
 }
 
 void poll(uint32_t now) {
   if (!radioOpen) return;
-  uint8_t buf[256];
+  uint8_t buf[256], mac[6];
   int len;
-  Addr from;
-  for (int guard = 0; guard < 12 && receiveRaw(buf, len, from); ++guard) {
+  for (int guard = 0; guard < 16 && receiveRaw(buf, len, mac); ++guard) {
     if (len < headerSize || memcmp(buf, tag, 3)) continue;
     const Kind kind = (Kind)buf[3];
     const uint16_t seq = buf[4] | (buf[5] << 8);
@@ -188,82 +273,110 @@ void poll(uint32_t now) {
     if (kind == K_HOST) {
       if (state != SEARCHING) continue;
       int slot = -1;
-      for (int i = 0; i < foundCount; ++i) if (sameAddr(found[i].addr, from)) slot = i;
+      for (int i = 0; i < foundCount; ++i) if (sameMac(found[i].mac, mac)) slot = i;
       if (slot < 0 && foundCount < 4) slot = foundCount++;
       if (slot < 0) continue;
-      found[slot].addr = from;
+      memcpy(found[slot].mac, mac, 6);
       found[slot].seen = now;
       const int n = min(size, (int)sizeof(found[slot].name) - 1);
       memcpy(found[slot].name, payload, n);
       found[slot].name[n] = 0;
     } else if (kind == K_JOIN) {
-      if (state == HOSTING) {
-        peer = from;
-        seed = esp_random() | 1;
-        state = CONNECTED;
-        resetSession(now);
-        joinedEvent = true;
+      if (!isHost || (state != HOSTING && state != CONNECTED)) continue;
+      Peer *p = peerFor(mac);
+      if (!p && state == HOSTING && peerCount < maxPlayers - 1) {
+        char name[20] = "";
+        memcpy(name, payload, min(size, (int)sizeof(name) - 1));
+        p = &peers[peerCount++];
+        resetPeer(*p, mac, name, now);
       }
-      if (state == CONNECTED && isHost && sameAddr(from, peer)) sendKind(peer, K_WELCOME, 0, &seed, 4);
+      if (!p) continue;
+      p->lastHeard = now;
+      // Two-player games start straight away; group games wait for START.
+      uint8_t welcome[5];
+      memcpy(welcome, &seed, 4);
+      welcome[4] = !group();
+      sendKind(mac, K_WELCOME, 0, welcome, 5);
+      if (!group() && state == HOSTING) { state = CONNECTED; playerIndex = 0; playerCount = 2; joinedEvent = true; }
     } else if (kind == K_WELCOME) {
-      if (state == SEARCHING && joining && sameAddr(from, joinTarget) && size >= 4) {
-        peer = from;
-        memcpy(&seed, payload, 4);
-        state = CONNECTED;
-        resetSession(now);
-        joinedEvent = true;
-      }
-    } else if (state == CONNECTED && sameAddr(from, peer)) {
-      lastHeard = now;
+      if (state != SEARCHING || !joining || !sameMac(mac, joinTarget) || size < 5) continue;
+      const char *hostName = "";
+      for (int i = 0; i < foundCount; ++i) if (sameMac(found[i].mac, mac)) hostName = found[i].name;
+      peerCount = 1;
+      resetPeer(peers[0], mac, hostName, now);
+      memcpy(&seed, payload, 4);
+      if (payload[4]) { state = CONNECTED; playerIndex = 1; playerCount = 2; joinedEvent = true; }
+      else state = WAITING;
+    } else {
+      Peer *p = peerFor(mac);
+      if (!p || (state != CONNECTED && state != WAITING && state != HOSTING)) continue;
+      p->lastHeard = now;
       if (kind == K_ACK) {
-        if (outCount && outbox[0].seq == seq) {
-          for (int i = 1; i < outCount; ++i) outbox[i - 1] = outbox[i];
-          if (--outCount) { sendTo(peer, outbox[0].bytes, outbox[0].len); sentAt = now; }
+        if (p->outCount && p->outbox[0].seq == seq) {
+          for (int i = 1; i < p->outCount; ++i) p->outbox[i - 1] = p->outbox[i];
+          if (--p->outCount) { sendRaw(p->mac, p->outbox[0].bytes, p->outbox[0].len); p->sentAt = now; }
         }
-      } else if (kind == K_DATA) {
+      } else if (kind == K_DATA || kind == K_START) {
         // In order only: a later message waits for the earlier one's resend.
-        const uint16_t ahead = seq - inSeq;  // 1: next; 0 or "negative": already have it.
-        if (ahead <= 1 || ahead > 0x8000) sendKind(peer, K_ACK, seq);
-        if (seq == (uint16_t)(inSeq + 1)) { inSeq = seq; pushInbox(true, payload, size); }
-      } else if (kind == K_FAST) pushInbox(false, payload, size);
-      else if (kind == K_BYE) { state = LOST; lostReason = "THE OTHER PLAYER LEFT"; }
+        const uint16_t ahead = seq - p->inSeq;  // 1: next; 0 or "negative": already have it.
+        if (ahead <= 1 || ahead > 0x8000) sendKind(p->mac, K_ACK, seq);
+        if (seq == (uint16_t)(p->inSeq + 1)) { p->inSeq = seq; deliver(*p, kind, payload, size, now); }
+      } else if (kind == K_FAST) {
+        if (state != CONNECTED) continue;
+        pushInbox(false, slotOf(*p), payload, size);
+        if (isHost && group())
+          for (int i = 0; i < peerCount; ++i)
+            if (&peers[i] != p && peers[i].active) sendKind(peers[i].mac, K_FAST, 0, payload, size);
+      } else if (kind == K_BYE) {
+        dropPeer(*p, isHost || !group() ? "THE OTHER PLAYER LEFT" : "THE HOST LEFT THE GAME");
+      }
     }
   }
-  if (state == HOSTING && now - lastBeacon > 1000) {
+  if (state == HOSTING && now - lastBeacon > 1000 && peerCount < maxPlayers - 1) {
     lastBeacon = now;
-    char name[20];
+    char name[24];
     deviceName(name, sizeof(name));
-    Addr all;
-    memcpy(all.mac, broadcastMac, 6);
-    sendKind(all, K_HOST, 0, name, strlen(name));
+    if (group()) { const int n = strlen(name); snprintf(name + n, sizeof(name) - n, " %d/%d", peerCount + 1, maxPlayers); }
+    sendKind(broadcastMac, K_HOST, 0, name, strlen(name));
   }
   if (state == SEARCHING) {
     for (int i = 0; i < foundCount; ++i)
       if (now - found[i].seen > 4000) { found[i] = found[--foundCount]; --i; }
-    if (joining && now - lastJoin > 500) { lastJoin = now; sendKind(joinTarget, K_JOIN); }
+    if (joining && now - lastJoin > 500) {
+      lastJoin = now;
+      char name[20];
+      deviceName(name, sizeof(name));
+      sendKind(joinTarget, K_JOIN, 0, name, strlen(name));
+    }
   }
-  if (state == CONNECTED) {
-    if (outCount && now - sentAt > 250) { sendTo(peer, outbox[0].bytes, outbox[0].len); sentAt = now; }
-    if (now - lastPing > 1000) { lastPing = now; sendKind(peer, K_PING); }
-    if (now - lastHeard > 10000) { state = LOST; lostReason = "CONNECTION LOST"; }
+  if (state == CONNECTED || state == WAITING || state == HOSTING) {
+    for (int i = 0; i < peerCount; ++i) {
+      Peer &p = peers[i];
+      if (!p.active) continue;
+      if (p.outCount && now - p.sentAt > 250) { sendRaw(p.mac, p.outbox[0].bytes, p.outbox[0].len); p.sentAt = now; }
+      if (now - p.lastPing > 1000) { p.lastPing = now; sendKind(p.mac, K_PING); }
+      if (now - p.lastHeard > quietLimit) {
+        dropPeer(p, isHost || !group() ? "CONNECTION LOST" : "LOST THE HOST");
+        if (state == HOSTING) --i;  // The list moved up.
+      }
+    }
   }
 }
 
 // ---- Game interface -----------------------------------------------------------------------
 bool connected() { return state == CONNECTED; }
 bool lost() { return state == LOST; }
-bool inLobby() { return state == CHOOSE || state == HOSTING || state == SEARCHING; }
+bool inLobby() { return state == CHOOSE || state == HOSTING || state == SEARCHING || state == WAITING; }
 
+// The host sends to every guest; a guest sends to the host (which passes it on).
 void send(const void *data, int len) {
-  if (state != CONNECTED || outCount >= 8) return;
-  Outgoing &o = outbox[outCount++];
-  o.seq = ++outSeq;
-  o.len = makePacket(o.bytes, K_DATA, o.seq, data, min(len, maxPayload));
-  if (outCount == 1) { sendTo(peer, o.bytes, o.len); sentAt = millis(); }
+  if (state != CONNECTED) return;
+  for (int i = 0; i < peerCount; ++i) queueReliable(peers[i], K_DATA, data, len, millis());
 }
 
 void sendFast(const void *data, int len) {
-  if (state == CONNECTED) sendKind(peer, K_FAST, 0, data, len);
+  if (state != CONNECTED) return;
+  for (int i = 0; i < peerCount; ++i) if (peers[i].active) sendKind(peers[i].mac, K_FAST, 0, data, len);
 }
 
 bool receive(Message &m) {
@@ -273,23 +386,55 @@ bool receive(Message &m) {
   return true;
 }
 
-// Opens the lobby for a game. tag: three letters naming the game.
-void begin(const char *gameTag) {
-  strncpy(tag, gameTag, 3);
-  tag[3] = 0;
-  state = CHOOSE;
-  foundCount = 0;
-  joining = joinedEvent = false;
-  note[0] = 0;
+// Host, group games: the next player whose console left, or -1.
+int dropped() {
+  if (!droppedCount) return -1;
+  const int slot = droppedQueue[0];
+  for (int i = 1; i < droppedCount; ++i) droppedQueue[i - 1] = droppedQueue[i];
+  --droppedCount;
+  return slot;
 }
 
-// Leaves the lobby or the game, telling the other console.
+// Opens the lobby. players: 2 for a two-player game, up to 4 for a group
+// game. info: up to 8 bytes of the host's setup, handed to guests at START.
+void beginGroup(const char *gameTag, int players, const void *info = nullptr, int infoLen = 0) {
+  strncpy(tag, gameTag, 3);
+  tag[3] = 0;
+  maxPlayers = constrain(players, 2, maxGuests + 1);
+  memset(startInfo, 0, sizeof(startInfo));
+  if (info) memcpy(startInfo, info, min(infoLen, maxInfo));
+  state = CHOOSE;
+  foundCount = peerCount = droppedCount = 0;
+  joining = joinedEvent = false;
+  inHead = inTail = 0;
+  note[0] = 0;
+}
+void begin(const char *gameTag) { beginGroup(gameTag, 2); }
+
+void sayBye() {
+  for (int i = 0; i < peerCount; ++i)
+    if (peers[i].active) for (int k = 0; k < 3; ++k) sendKind(peers[i].mac, K_BYE);
+}
+
+// Leaves the lobby or the game, telling the other consoles.
 void close() {
-  if (state == CONNECTED) for (int i = 0; i < 3; ++i) sendKind(peer, K_BYE);
+  if (state == CONNECTED || state == WAITING || state == HOSTING) sayBye();
   closeRadio();
   state = CLOSED;
-  outCount = 0;
+  peerCount = droppedCount = 0;
   inHead = inTail = 0;
+}
+
+// The host starts a group game with everyone in the lobby.
+void startGroup(uint32_t now) {
+  playerIndex = 0;
+  playerCount = 1 + peerCount;
+  for (int i = 0; i < peerCount; ++i) {
+    uint8_t msg[2 + maxInfo] = {(uint8_t)(i + 1), (uint8_t)playerCount};
+    memcpy(msg + 2, startInfo, maxInfo);
+    queueReliable(peers[i], K_START, msg, sizeof(msg), now);
+  }
+  state = CONNECTED;
 }
 
 // ---- Lobby screen ------------------------------------------------------------------------------
@@ -308,15 +453,44 @@ void drawLobby(const char *title, uint32_t now) {
     gameFrame.setTextColor(COLOR_GOLD);
     gameFrame.drawCentreString(title, 186, 10, 2);
     gameFrame.setTextColor(TFT_WHITE);
-    gameFrame.drawCentreString("PLAY ON 2 CONSOLES", 160, 34, 2);
+    snprintf(line, sizeof(line), group() ? "PLAY ON 2-%d CONSOLES" : "PLAY ON 2 CONSOLES", maxPlayers);
+    gameFrame.drawCentreString(line, 160, 34, 2);
     gameFrame.setTextColor(COLOR_MINT);
     gameFrame.drawCentreString("NEARBY - NO ROUTER NEEDED", 160, 62, 1);
     lobbyButton(hostButton, "HOST", rgb(0,109,146));
     lobbyButton(joinButton, "JOIN", rgb(0,109,146));
     gameFrame.setTextColor(rgb(182,182,219));
-    gameFrame.drawCentreString("ONE CONSOLE HOSTS, THE OTHER JOINS", 160, 156, 1);
+    gameFrame.drawCentreString(group() ? "ONE CONSOLE HOSTS, THE OTHERS JOIN" : "ONE CONSOLE HOSTS, THE OTHER JOINS", 160, 156, 1);
     gameFrame.drawCentreString("KEEP THE CONSOLES WITHIN A ROOM OR TWO", 160, 172, 1);
     if (note[0]) { gameFrame.setTextColor(COLOR_PINK); gameFrame.drawCentreString(note, 160, 206, 1); }
+  } else if (state == HOSTING && group()) {
+    // The list of who's in, and START once there's someone to play.
+    gameFrame.setTextColor(COLOR_GOLD);
+    gameFrame.drawCentreString(title, 160, 8, 2);
+    gameFrame.setTextColor(TFT_WHITE);
+    snprintf(line, sizeof(line), "PLAYERS: %d OF %d", peerCount + 1, maxPlayers);
+    gameFrame.drawCentreString(line, 160, 30, 2);
+    char name[20];
+    deviceName(name, sizeof(name));
+    for (int i = 0; i < maxPlayers; ++i) {
+      const int y = 56 + i * 24;
+      gameFrame.fillRoundRect(60, y, 200, 20, 6, i <= peerCount ? rgb(0,73,109) : rgb(18,18,54));
+      if (i == 0) snprintf(line, sizeof(line), "%s (YOU)", name);
+      else if (i <= peerCount) snprintf(line, sizeof(line), "%s", peers[i - 1].name);
+      else snprintf(line, sizeof(line), (now / 500) % 2 ? "WAITING..." : "WAITING");
+      gameFrame.setTextColor(i <= peerCount ? TFT_WHITE : rgb(109,109,146));
+      gameFrame.drawCentreString(line, 160, y + 3, 2);
+    }
+    gameFrame.setTextColor(rgb(182,182,219));
+    gameFrame.drawCentreString("ON THE OTHER CONSOLES, TAP JOIN", 160, 158, 1);
+    gameFrame.drawCentreString(peerCount ? "TAP START WHEN EVERYONE IS IN" : "START NEEDS AT LEAST 1 MORE CONSOLE", 160, 174, 1);
+    if (peerCount) lobbyButton(startButton, "START", rgb(0,146,0));
+    else {
+      gameFrame.fillRoundRect(startButton.x, startButton.y, startButton.w, startButton.h, 8, rgb(36,36,73));
+      gameFrame.setTextColor(rgb(109,109,146));
+      gameFrame.drawCentreString("START", startButton.x + startButton.w / 2, startButton.y + 8, 2);
+    }
+    lobbyButton(groupCancel, "CANCEL", rgb(146,0,85));
   } else if (state == HOSTING) {
     gameFrame.setTextColor(COLOR_GOLD);
     gameFrame.drawCentreString(title, 160, 20, 2);
@@ -330,6 +504,16 @@ void drawLobby(const char *title, uint32_t now) {
     gameFrame.drawCentreString("ON THE OTHER CONSOLE, TAP JOIN", 160, 140, 1);
     gameFrame.drawCentreString("KEEP THE CONSOLES WITHIN A ROOM OR TWO", 160, 154, 1);
     lobbyButton(cancelButton, "CANCEL", rgb(146,0,85));
+  } else if (state == WAITING) {
+    gameFrame.setTextColor(COLOR_GOLD);
+    gameFrame.drawCentreString(title, 160, 20, 2);
+    gameFrame.setTextColor(TFT_WHITE);
+    snprintf(line, sizeof(line), "JOINED %s", peers[0].name);
+    gameFrame.drawCentreString(line, 160, 70, 2);
+    gameFrame.drawCentreString((now / 500) % 2 ? "WAITING FOR THE HOST..." : "WAITING FOR THE HOST", 160, 100, 4);
+    gameFrame.setTextColor(rgb(182,182,219));
+    gameFrame.drawCentreString("THE HOST TAPS START WHEN EVERYONE IS IN", 160, 140, 1);
+    lobbyButton(cancelButton, "CANCEL", rgb(146,0,85));
   } else if (state == SEARCHING) {
     gameFrame.setTextColor(COLOR_GOLD);
     gameFrame.drawCentreString("JOIN A GAME", 160, 12, 4);
@@ -341,7 +525,7 @@ void drawLobby(const char *title, uint32_t now) {
     }
     for (int i = 0; i < foundCount; ++i) {
       foundButtons[i] = {40, (int16_t)(46 + i * 36), 240, 30};
-      lobbyButton(foundButtons[i], joining && sameAddr(found[i].addr, joinTarget) ? "JOINING..." : found[i].name, rgb(0,109,170));
+      lobbyButton(foundButtons[i], joining && sameMac(found[i].mac, joinTarget) ? "JOINING..." : found[i].name, rgb(0,109,170));
     }
     lobbyButton(cancelButton, "CANCEL", rgb(146,0,85));
   }
@@ -363,20 +547,34 @@ int navItems(const TouchButton **items) {
   } else if (state == SEARCHING) {
     for (int i = 0; i < foundCount; ++i) items[n++] = &foundButtons[i];
     items[n++] = &cancelButton;
-  } else if (state == HOSTING) items[n++] = &cancelButton;
+  } else if (state == HOSTING && group()) {
+    if (peerCount) items[n++] = &startButton;
+    items[n++] = &groupCancel;
+  } else if (state == HOSTING || state == WAITING) items[n++] = &cancelButton;
   else if (state == LOST) items[n++] = &okButton;
   return n;
 }
 const TouchButton *back() {
-  return state == CHOOSE ? &backButton : state == LOST ? &okButton : &cancelButton;
+  if (state == CHOOSE) return &backButton;
+  if (state == LOST) return &okButton;
+  return state == HOSTING && group() ? &groupCancel : &cancelButton;
 }
 int navContext() { return (int)state; }
 
-// Runs the lobby: JOINED once the consoles are linked (isHost tells which
-// one this is), CANCELLED when the player backs out.
+// Runs the lobby: JOINED once the game starts (isHost and playerIndex say
+// which console this is), CANCELLED when the player backs out.
 Event lobbyUpdate(uint32_t now, bool tapped, uint16_t x, uint16_t y) {
   poll(now);
   if (joinedEvent) { joinedEvent = false; GameAudio::play(GameAudio::Start); return JOINED; }
+  if (state == LOST) {
+    // The host left before the game started: back to HOST / JOIN.
+    closeRadio();
+    state = CHOOSE;
+    peerCount = 0;
+    strcpy(note, "THE HOST CLOSED THE GAME");
+    GameAudio::play(GameAudio::Lose);
+    return NO_EVENT;
+  }
   if (!tapped) return NO_EVENT;
   if (state == CHOOSE) {
     if (backButton.contains(x, y)) { state = CLOSED; GameAudio::play(GameAudio::Click); return CANCELLED; }
@@ -385,16 +583,23 @@ Event lobbyUpdate(uint32_t now, bool tapped, uint16_t x, uint16_t y) {
     GameAudio::play(GameAudio::Click);
     if (!openRadio()) return NO_EVENT;
     isHost = host;
+    if (host) seed = esp_random() | 1;
     state = host ? HOSTING : SEARCHING;
-    foundCount = 0; joining = false; lastBeacon = 0;
-  } else if (cancelButton.contains(x, y)) {
+    foundCount = peerCount = 0; joining = false; lastBeacon = 0;
+  } else if (state == HOSTING && group() && peerCount && startButton.contains(x, y)) {
+    startGroup(now);
+    GameAudio::play(GameAudio::Start);
+    return JOINED;
+  } else if (back()->contains(x, y)) {
+    sayBye();
     closeRadio();
     state = CHOOSE;
+    peerCount = 0;
     GameAudio::play(GameAudio::Click);
   } else if (state == SEARCHING) {
     for (int i = 0; i < foundCount; ++i)
       if (foundButtons[i].contains(x, y)) {
-        joining = true; joinTarget = found[i].addr; lastJoin = 0;
+        joining = true; memcpy(joinTarget, found[i].mac, 6); lastJoin = 0;
         GameAudio::play(GameAudio::Click);
       }
   }

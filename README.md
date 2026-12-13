@@ -32,7 +32,7 @@ We added to it along the way:
 | **Chess** | Play white against the computer on Easy, Medium or Hard. Tap a piece, then tap where it goes. Undo takes back a move, and leaving keeps your game for later. |
 | **Cheese Chase** | A board game for 2–4 mice; each one is played by a person or the computer. Roll the die, grab cheese and build a silly chain-reaction machine. When it's finished, land on a TRAP space to drop a cage on mice standing on the striped spaces. First to 8 cheese wins. |
 | **Lantern Hollow** | A team game for 1–4 heroes (people or computer) against the monsters of a spooky little town. Walk villagers home, collect oil, planks and gears, and solve each monster's puzzle before fear takes over. |
-| **Tank Tumble** | Tanks on hills take turns firing shells: set the angle and power, watch the wind, and blast the hills apart. Spend your winnings in the shop between rounds. Play 2 players on one console, against the computer, or console-vs-console with NEARBY, which links two consoles directly (no router needed). |
+| **Tank Tumble** | Tanks on hills take turns firing shells: set the angle and power, watch the wind, and blast the hills apart. Spend your winnings in the shop between rounds. Up to 4 tanks (RED, BLUE, GREEN, GOLD), each a player or the computer: take turns on one console, or link 2-4 consoles with NEARBY (no router needed). |
 | **Squishy Maker** | Design your own squishy: pick its shape, color, face and extras, then admire it. |
 | **Memory Match** | Flip cards to find the matching animal pairs, on your own, with a friend, against the computer, or with a friend on another console. |
 
@@ -79,11 +79,15 @@ You can do the wiring with plug-in jumper wires, without any soldering to the di
 
 [DISPLAY.md](DISPLAY.md) has the full technical details for anyone who wants them.
 
-### Playing on two consoles
+### Playing on more than one console
 
-Tank Tumble, Chess, Memory Match and Black Knight (co-op) can link two consoles. Pick **PLAY ON 2 CONSOLES** (or **CO-OP** in Black Knight). One console taps **HOST**, the other taps **JOIN** and picks it from the list.
+Chess, Memory Match and Black Knight (co-op) can link two consoles, and Tank Tumble up to four. Pick **PLAY ON 2 CONSOLES** (**PLAY ON 2-4 CONSOLES** in Tank Tumble, **CO-OP** in Black Knight). One console taps **HOST**, the others tap **JOIN** and pick it from the list.
 
 The consoles link directly over the ESP32's radio (ESP-NOW), with no router or Wi-Fi network needed. Keep them within a room or two. The radio is switched off again when the game ends.
+
+In Tank Tumble the host's lobby lists everyone who has joined; the host taps **START** when everyone is in. Each console plays one tank, in the order they joined (the host is RED). If the host switched on more tanks in the menu than there are consoles, the extra tanks are played by the computer. If a console leaves partway through, the computer takes over its tank and the game carries on. If the host leaves, the game ends for everyone.
+
+In Black Knight co-op, either player can tap **HARD MODE** on the hero screen before picking. On the shipwreck, pirates hit 1 harder, every round has one more pirate, and the mini boss **Iron Hook** (8 health) joins the last round and comes back for the Davy Jones fight. Every 3 seconds he marks two red spots on the deck; anyone standing on one when his hooks smash down loses 2 health.
 
 ### Auggie's console or Evie's console
 

@@ -1,16 +1,19 @@
 #pragma once
 #include "NetLink.h"
 #include <stdarg.h>
-// Tank Tumble: two tanks on rolling hills take turns lobbing shells. Set the
-// barrel's angle and the shot's power, mind the wind, and blow the other tank
-// (and the hills) apart. Between rounds each player spends prize money in a
-// shop of special shells. First to win 3 rounds wins the match.
+// Tank Tumble: 2 to 4 tanks on rolling hills take turns lobbing shells. Set
+// the barrel's angle and the shot's power, mind the wind, and blow the other
+// tanks (and the hills) apart. The last tank standing wins the round; between
+// rounds each player spends prize money in a shop of special shells. First to
+// win 3 rounds wins the match.
 //
-// Modes: two players taking turns on one console, against the computer, or
-// two consoles (one hosts, the other joins) through the shared NetLink lobby:
-// NEARBY (direct, no router) or over the home Wi-Fi.
-// Networked consoles run the same simulation in fixed steps from a shared
-// seed, so only the shots and shop picks travel over the network.
+// Seats: RED, BLUE, GREEN and GOLD can each be a PLAYER, the computer (CPU)
+// or OFF. On one console the players take turns on the same screen.
+// On 2-4 consoles (NEARBY, through the NetLink lobby) each console plays one
+// tank, in the order they joined; seats switched on beyond that are CPU
+// tanks, run by the host. If a console leaves, the computer takes over its
+// tank. Consoles run the same simulation in fixed steps from a shared seed,
+// so only the shots and shop picks travel over the radio.
 //
 // Buttons while aiming: P3 picks ANGLE / POWER / WEAPON / EXIT, P0/P1 change
 // it (hold to go faster), P2 fires. Or drag on the sky to aim and tap FIRE.
@@ -18,7 +21,8 @@ namespace TankTumble {
 using GameGfx::rgb;
 
 enum Stage { MENU, LOBBY, SHOP, PLAY, ROUND_OVER, MATCH_OVER };
-enum Mode { LOCAL, VS_CPU, NET };
+enum Mode { LOCAL, NET };
+enum Seat : uint8_t { SEAT_PLAYER, SEAT_CPU, SEAT_OFF };
 enum Kind : uint8_t { NORMAL, TRIPLE, BOUNCE, DRILL, MUD, CLUSTER };
 struct Weapon { const char *name, *info; uint16_t price; uint8_t pack, radius, damage; Kind kind; uint16_t color; };
 const Weapon weapons[] = {
@@ -32,10 +36,12 @@ const Weapon weapons[] = {
 };
 constexpr int weaponCount = 7, shieldItem = 7, shopRows = 8, shieldPrice = 150, shieldHp = 60;
 constexpr int fieldTop = 24, groundBottom = 208, roundsToWin = 3, startMoney = 200;
+constexpr int maxTanks = 4;
 constexpr float dt = 1.0f / 120, gravity = 160, speedPerPower = 3.0f, windPush = 4.0f;
-const char *const playerNames[2] = {"RED", "BLUE"};
-const uint16_t tankColors[2] = {rgb(219,36,0), rgb(0,109,255)};
+const char *const playerNames[maxTanks] = {"RED", "BLUE", "GREEN", "GOLD"};
+const uint16_t tankColors[maxTanks] = {rgb(219,36,0), rgb(0,109,255), rgb(0,182,0), rgb(255,182,0)};
 const char *const levelNames[3] = {"EASY", "MEDIUM", "HARD"};
+const char *const seatNames[3] = {"PLAYER", "CPU", "OFF"};
 
 struct Tank {
   float x, y, fallFrom;
@@ -49,28 +55,46 @@ struct Blast { int16_t x, y, r, t; bool dirt; };
 Stage stage = MENU;
 Mode mode = LOCAL;
 int level = 1;
-Tank tanks[2];
+Seat seats[maxTanks] = {SEAT_PLAYER, SEAT_CPU, SEAT_OFF, SEAT_OFF};
+Tank tanks[maxTanks];
+int tankCount = 2;
+bool cpu[maxTanks];                          // Played by the computer.
+uint8_t colorOf[maxTanks] = {0, 1, 2, 3};    // Each tank's seat color.
 uint8_t ground[320];
 Shell shells[8];
 Blast blasts[8];
 int wind = 0, turn = 0, roundNum = 0, roundWinner = -1, localPlayer = 0, shopPlayer = 0;
-int flightSteps = 0, simSteps = 0;
+int flightSteps = 0;
 bool resolving = false;
 uint32_t matchSeed = 1, rngState = 1, lastFrame = 0, simClock = 0;
 
+const char *name(int i) { return playerNames[colorOf[i]]; }
+uint16_t color(int i) { return tankColors[colorOf[i]]; }
+// The computer's tanks run on one console only: the host's, when networked.
+bool runsCpu(int p) { return cpu[p] && (mode == LOCAL || NetLink::isHost); }
+bool isLocal(int p) { return !cpu[p] && (mode == LOCAL || p == localPlayer); }
+bool controls(int p) { return isLocal(p) || runsCpu(p); }
+
 // ---- Shared random numbers -------------------------------------------------------------
-// Both networked consoles draw the same numbers from the same seed.
+// Networked consoles draw the same numbers from the same seed.
 uint32_t rng() { rngState ^= rngState << 13; rngState ^= rngState >> 17; rngState ^= rngState << 5; return rngState; }
 int rngRange(int lo, int hi) { return lo + (int)(rng() % (uint32_t)(hi - lo + 1)); }
 
 // ---- Network ------------------------------------------------------------------------------
-// Messages are short text, like "SHOT 45 70 2", carried by NetLink.
-bool remoteReady = false, localReady = false, netLost = false;
+// Messages are short text naming the tank, like "SHOT 2 45 70 1", carried by
+// NetLink; the host passes each one on to the other consoles.
+//   SHOT p angle power weapon       a tank fires (reliable)
+//   READY p money ammo x7 shields   a tank's shopping is done (reliable)
+//   CPU p                           the computer takes over tank p (host)
+//   AIM p angle power weapon        the barrel moving while aiming (fast)
+bool netLost = false, localReady = false;
 const char *netLostText = "";
+uint8_t readyMask = 0;
+struct ShopState { int money; uint8_t ammo[weaponCount], shields; } shopState[maxTanks];
+struct PendingShot { int p, angle, power, weapon; } pendingShots[4];
+int pendingCount = 0;
 uint32_t lastAimSent = 0;
-struct RemoteShop { int money; uint8_t ammo[weaponCount], shields; } remoteShop;
-bool remoteShot = false;
-int remoteAngle = 0, remotePower = 0, remoteWeapon = 0, sentAngle = -1, sentPower = -1, sentWeapon = -1;
+int sentAngle = -1, sentPower = -1, sentWeapon = -1;
 
 void sendReliable(const char *format, ...) {
   char text[80];
@@ -147,7 +171,7 @@ void explode(float x, float y, int weapon, int owner) {
   const Weapon &w = weapons[weapon];
   carve((int)x, (int)y, w.radius);
   addBlast((int)x, (int)y, w.radius, false);
-  for (int i = 0; i < 2; ++i) {
+  for (int i = 0; i < tankCount; ++i) {
     const float dx = tanks[i].x - x, dy = tanks[i].y - 4 - y, d = sqrtf(dx * dx + dy * dy), reach = w.radius + 8.0f;
     if (d < reach) hurt(i, (int)(w.damage * (1 - d / reach) + 0.5f), owner);
   }
@@ -155,8 +179,10 @@ void explode(float x, float y, int weapon, int owner) {
 
 void fire(int who, int angle, int power, int weapon) {
   Tank &t = tanks[who];
+  t.angle = angle; t.power = power;
   if (weapon && t.ammo[weapon]) --t.ammo[weapon];
-  else if (weapon && (mode != NET || who == localPlayer)) weapon = 0;
+  else weapon = 0;
+  t.weapon = weapon;
   const Weapon &w = weapons[weapon];
   const int spread = w.kind == TRIPLE ? 1 : 0;
   for (int k = -spread; k <= spread; ++k) {
@@ -188,7 +214,10 @@ void landShell(Shell &s) {
   if (w.kind == MUD) {
     addDirt(ix, w.radius);
     addBlast(ix, ground[ix], w.radius, true);
-    for (auto &t : tanks) if (t.alive && t.y > restY(t.x)) t.y = restY(t.x);
+    for (int i = 0; i < tankCount; ++i) {
+      Tank &t = tanks[i];
+      if (t.alive && t.y > restY(t.x)) t.y = restY(t.x);
+    }
     GameAudio::play(GameAudio::Pop);
     return;
   }
@@ -203,7 +232,7 @@ void landShell(Shell &s) {
   GameAudio::play(w.radius >= 18 ? GameAudio::Crash : GameAudio::Hit);
 }
 
-// One fixed simulation step; identical on both networked consoles.
+// One fixed simulation step; identical on every networked console.
 void simStep() {
   for (auto &s : shells) {
     if (!s.active) continue;
@@ -224,13 +253,15 @@ void simStep() {
     if (s.x < -30 || s.x > 350 || s.y > 260) { s.active = false; continue; }
     if (s.x < 0 || s.x >= 320) continue;
     bool hitTank = false;
-    for (auto &t : tanks)
+    for (int i = 0; i < tankCount; ++i) {
+      const Tank &t = tanks[i];
       if (t.alive && fabsf(s.x - t.x) <= 8 && s.y >= t.y - 9 && s.y <= t.y + 1) hitTank = true;
+    }
     if (hitTank) { s.active = false; explode(s.x, s.y, s.weapon, s.owner); GameAudio::play(GameAudio::Crash); continue; }
     if (s.y >= ground[(int)s.x]) landShell(s);
   }
   for (auto &b : blasts) if (b.t > 0) --b.t;
-  for (int i = 0; i < 2; ++i) {
+  for (int i = 0; i < tankCount; ++i) {
     Tank &t = tanks[i];
     const int rest = restY(t.x);
     if (t.y < rest) {
@@ -251,23 +282,30 @@ void simStep() {
 bool settled() {
   for (auto &s : shells) if (s.active) return false;
   for (auto &b : blasts) if (b.t > 0) return false;
-  for (auto &t : tanks) if (t.falling) return false;
+  for (int i = 0; i < tankCount; ++i) if (tanks[i].falling) return false;
   return true;
 }
 
-// ---- Rounds -----------------------------------------------------------------------------------
-bool isCpu(int who) { return mode == VS_CPU && who == 1; }
-bool isLocal(int who) { return mode == LOCAL || (mode == VS_CPU && who == 0) || (mode == NET && who == localPlayer); }
+int aliveCount() {
+  int n = 0;
+  for (int i = 0; i < tankCount; ++i) n += tanks[i].alive;
+  return n;
+}
+int matchWinner() {
+  for (int i = 0; i < tankCount; ++i) if (tanks[i].wins >= roundsToWin) return i;
+  return -1;
+}
 
+// ---- Rounds -----------------------------------------------------------------------------------
 uint32_t cpuReadyAt = 0;
 int cpuAngle = 0, cpuPower = 0;
 bool cpuPlanned = false;
-int cpuShots = 0;  // Shots this round, for zeroing in.
+int cpuShots[maxTanks];  // Shots this round, for zeroing in.
 
 void beginAim(uint32_t now) {
   cpuPlanned = false;
   cpuReadyAt = now + 700;
-  // A shot from the other console may already be waiting: it is kept.
+  // A shot from another console may already be waiting: it is kept.
 }
 
 void startRound(uint32_t now) {
@@ -275,28 +313,34 @@ void startRound(uint32_t now) {
   rngState = matchSeed ^ (roundNum * 2654435761u);
   if (!rngState) rngState = 1;
   makeTerrain();
-  placeTank(tanks[0], rngRange(24, 90));
-  placeTank(tanks[1], rngRange(230, 296));
+  // Each tank gets its own stretch of hills, in a shuffled order.
+  int order[maxTanks];
+  for (int i = 0; i < tankCount; ++i) order[i] = i;
+  for (int i = tankCount - 1; i > 0; --i) { const int j = rng() % (i + 1); const int k = order[i]; order[i] = order[j]; order[j] = k; }
+  const int stretch = 320 / tankCount;
+  for (int i = 0; i < tankCount; ++i)
+    placeTank(tanks[order[i]], constrain(i * stretch + stretch / 2 + rngRange(-stretch / 4, stretch / 4), 20, 300));
   wind = rngRange(-8, 8);
-  turn = (roundNum - 1) % 2;
-  if (mode == NET) {
-    Tank &r = tanks[1 - localPlayer];
-    r.money = remoteShop.money;
-    memcpy(r.ammo, remoteShop.ammo, sizeof(r.ammo));
-    r.shields = remoteShop.shields;
-  }
-  for (int i = 0; i < 2; ++i) {
+  turn = (roundNum - 1) % tankCount;
+  for (int i = 0; i < tankCount; ++i) {
     Tank &t = tanks[i];
+    if (mode == NET) {
+      // Everyone's shopping, as each console reported it.
+      t.money = shopState[i].money;
+      memcpy(t.ammo, shopState[i].ammo, sizeof(t.ammo));
+      t.shields = shopState[i].shields;
+    }
     t.health = 100; t.alive = true; t.falling = false;
-    t.angle = i ? 135 : 45; t.power = 55; t.weapon = 0;
+    t.angle = t.x < 160 ? 45 : 135; t.power = 55; t.weapon = 0;
     t.shield = 0;
     if (t.shields) { --t.shields; t.shield = shieldHp; }
+    cpuShots[i] = 0;
   }
   for (auto &s : shells) s.active = false;
   for (auto &b : blasts) b.t = 0;
   resolving = false;
-  remoteReady = localReady = false;
-  cpuShots = 0;
+  readyMask = 0;
+  localReady = false;
   stage = PLAY;
   simClock = now;
   GameAudio::play(GameAudio::Start);
@@ -305,17 +349,24 @@ void startRound(uint32_t now) {
 
 void endTurn(uint32_t now) {
   resolving = false;
-  const int alive = tanks[0].alive + tanks[1].alive;
-  if (alive < 2) {
-    roundWinner = alive ? (tanks[0].alive ? 0 : 1) : -1;
-    for (auto &t : tanks) t.money += 60;
+  if (aliveCount() < 2) {
+    roundWinner = -1;
+    for (int i = 0; i < tankCount; ++i) {
+      tanks[i].money += 60;
+      if (tanks[i].alive) roundWinner = i;
+    }
     if (roundWinner >= 0) { ++tanks[roundWinner].wins; tanks[roundWinner].money += 150; }
-    stage = tanks[0].wins >= roundsToWin || tanks[1].wins >= roundsToWin ? MATCH_OVER : ROUND_OVER;
-    const bool iWon = roundWinner >= 0 && isLocal(roundWinner);
-    GameAudio::play(roundWinner < 0 || mode == LOCAL || iWon ? GameAudio::Win : GameAudio::Lose);
+    stage = matchWinner() >= 0 ? MATCH_OVER : ROUND_OVER;
+    bool anyLocal = false;
+    for (int i = 0; i < tankCount; ++i) anyLocal |= isLocal(i);
+    const bool cheer = roundWinner < 0 || isLocal(roundWinner) || !anyLocal;
+    GameAudio::play(cheer ? GameAudio::Win : GameAudio::Lose);
     return;
   }
-  turn = 1 - turn;
+  for (int k = 1; k <= tankCount; ++k) {
+    const int next = (turn + k) % tankCount;
+    if (tanks[next].alive) { turn = next; break; }
+  }
   wind = constrain(wind + rngRange(-2, 2), -10, 10);
   beginAim(now);
 }
@@ -323,8 +374,8 @@ void endTurn(uint32_t now) {
 // ---- Computer player ---------------------------------------------------------------------------
 // Flies a test shell without touching the world; returns how far from the
 // target it lands, with a penalty for landing near itself.
-float tryShot(int who, int angle, int power) {
-  const Tank &me = tanks[who], &them = tanks[1 - who];
+float tryShot(int who, int target, int angle, int power) {
+  const Tank &me = tanks[who], &them = tanks[target];
   const float a = angle * PI / 180;
   float x = me.x + cosf(a) * 11, y = me.y - 7 - sinf(a) * 11;
   float vx = cosf(a) * power * speedPerPower, vy = -sinf(a) * power * speedPerPower;
@@ -342,12 +393,29 @@ float tryShot(int who, int angle, int power) {
   return 9999;
 }
 
-void cpuPlan() {
-  const Tank &me = tanks[1];
+// Easy picks any tank; Medium the nearest; Hard leans toward weak ones.
+int cpuTarget(int who) {
+  int best = -1;
+  float bestScore = 1e9f;
+  for (int i = 0; i < tankCount; ++i) {
+    if (i == who || !tanks[i].alive) continue;
+    const float d = fabsf(tanks[i].x - tanks[who].x);
+    const float score = level == 0 ? random(1000) : level == 1 ? d : d * 0.6f + tanks[i].health;
+    if (score < bestScore) { bestScore = score; best = i; }
+  }
+  return best;
+}
+
+void cpuPlan(int who) {
+  Tank &me = tanks[who];
+  const int target = cpuTarget(who);
+  cpuAngle = me.angle; cpuPower = me.power;
+  cpuPlanned = true;
+  if (target < 0) return;
   float best = 1e9f;
   for (int angle = 10; angle <= 170; angle += 3)
     for (int power = 20; power <= 100; power += 3) {
-      const float miss = tryShot(1, angle, power);
+      const float miss = tryShot(who, target, angle, power);
       if (miss < best) { best = miss; cpuAngle = angle; cpuPower = power; }
     }
   // Fine-tune around the best coarse shot.
@@ -355,12 +423,12 @@ void cpuPlan() {
   for (int angle = coarseAngle - 2; angle <= coarseAngle + 2; ++angle)
     for (int power = coarsePower - 2; power <= coarsePower + 2; ++power) {
       if (angle < 0 || angle > 180 || power < 5 || power > 100) continue;
-      const float miss = tryShot(1, angle, power);
+      const float miss = tryShot(who, target, angle, power);
       if (miss < best) { best = miss; cpuAngle = angle; cpuPower = power; }
     }
   // Aim wobbles by level and settles a little with every shot, like a
   // player correcting after each miss.
-  const float settle = max(0.3f, 1.0f - 0.2f * cpuShots++);
+  const float settle = max(0.3f, 1.0f - 0.2f * cpuShots[who]++);
   const int angleError = (int)((level == 0 ? 8 : level == 1 ? 4 : 1) * settle + 0.5f);
   const int powerError = (int)((level == 0 ? 10 : level == 1 ? 5 : 1) * settle + 0.5f);
   cpuAngle = constrain(cpuAngle + (int)random(-angleError, angleError + 1), 0, 180);
@@ -370,8 +438,7 @@ void cpuPlan() {
   const int order[] = {1, 6, 2, 3, 4};
   if (level == 0) { for (int tries = 0; tries < 6 && !weapon; ++tries) { const int w = random(1, weaponCount); if (me.ammo[w] && w != 5) weapon = w; } }
   else for (int w : order) if (me.ammo[w]) { weapon = w; break; }
-  tanks[1].weapon = weapon;
-  cpuPlanned = true;
+  me.weapon = weapon;
 }
 
 void cpuShop(Tank &t) {
@@ -384,38 +451,71 @@ void cpuShop(Tank &t) {
 
 // ---- Shop ----------------------------------------------------------------------------------------
 const TouchButton menuBack = {8, 6, 60, 25};
-const TouchButton localButton = {40, 44, 240, 32};
-const TouchButton cpuButton = {40, 82, 170, 32};
-const TouchButton levelButton = {214, 82, 66, 32};
-const TouchButton consolesButton = {40, 120, 240, 32};
+const TouchButton seatButtons[maxTanks] = {{8, 56, 73, 40}, {85, 56, 73, 40}, {162, 56, 73, 40}, {239, 56, 73, 40}};
+const TouchButton playButton = {8, 104, 228, 32};
+const TouchButton levelButton = {240, 104, 72, 32};
+const TouchButton consolesButton = {8, 142, 304, 32};
 TouchButton shopButtons[shopRows];
 const TouchButton doneButton = {220, 212, 96, 26};
-const TouchButton nextButton = {48, 152, 106, 32};
-const TouchButton leaveButton = {166, 152, 106, 32};
-const TouchButton exitButton = {104, 2, 40, 20};
+const TouchButton nextButton = {48, 156, 106, 32};
+const TouchButton leaveButton = {166, 156, 106, 32};
+const TouchButton exitButton = {2, 2, 34, 20};
 const TouchButton angleLeft = {2, 211, 30, 27}, angleRight = {70, 211, 30, 27};
 const TouchButton powerDown = {104, 211, 30, 27}, powerUp = {170, 211, 30, 27};
 const TouchButton weaponButton = {204, 211, 72, 27}, fireButton = {280, 211, 38, 27};
 
 int itemPrice(int i) { return i == shieldItem ? shieldPrice : weapons[i].price; }
 
+void saveShop(int p) {
+  const Tank &t = tanks[p];
+  shopState[p].money = t.money;
+  memcpy(shopState[p].ammo, t.ammo, sizeof(t.ammo));
+  shopState[p].shields = t.shields;
+  readyMask |= 1 << p;
+}
+
+// A tank this console shops for is done: tell the others.
+void sendReady(int p) {
+  saveShop(p);
+  const Tank &t = tanks[p];
+  sendReliable("READY %d %d %d %d %d %d %d %d %d %d", p, t.money, t.ammo[0], t.ammo[1], t.ammo[2], t.ammo[3], t.ammo[4], t.ammo[5], t.ammo[6], t.shields);
+}
+
+void tryStartRound(uint32_t now) {
+  if (stage == SHOP && localReady && readyMask == (1 << tankCount) - 1) startRound(now);
+}
+
+int nextHuman(int after) {
+  for (int i = after + 1; i < tankCount; ++i) if (!cpu[i]) return i;
+  return -1;
+}
+
 void enterShop(uint32_t now) {
   stage = SHOP;
-  if (mode == NET) shopPlayer = localPlayer;
-  else {
-    shopPlayer = 0;
-    if (mode == VS_CPU) cpuShop(tanks[1]);
+  if (mode == NET) {
+    shopPlayer = localPlayer;
+    localReady = readyMask & (1 << localPlayer);
+    // The host shops for the computer's tanks.
+    if (NetLink::isHost)
+      for (int i = 0; i < tankCount; ++i)
+        if (cpu[i] && !(readyMask & (1 << i))) { cpuShop(tanks[i]); sendReady(i); }
+    tryStartRound(now);
+    return;
   }
+  for (int i = 0; i < tankCount; ++i) if (cpu[i]) cpuShop(tanks[i]);
+  shopPlayer = nextHuman(-1);
+  if (shopPlayer < 0) startRound(now);  // Computer tanks only: straight to the fight.
 }
 
 void finishShop(uint32_t now) {
   if (mode == NET) {
-    const Tank &t = tanks[localPlayer];
-    sendReliable("READY %d %d %d %d %d %d %d %d %d", t.money, t.ammo[0], t.ammo[1], t.ammo[2], t.ammo[3], t.ammo[4], t.ammo[5], t.ammo[6], t.shields);
+    sendReady(localPlayer);
     localReady = true;
-    if (remoteReady) startRound(now);
-  } else if (mode == LOCAL && shopPlayer == 0) shopPlayer = 1;
-  else startRound(now);
+    tryStartRound(now);
+    return;
+  }
+  shopPlayer = nextHuman(shopPlayer);
+  if (shopPlayer < 0) startRound(now);
 }
 
 void buy(int i) {
@@ -433,45 +533,84 @@ void startMatch(uint32_t now) {
     t.money = startMoney;
   }
   roundNum = 0;
-  remoteReady = localReady = netLost = remoteShot = false;
-  remoteShop = {startMoney, {0}, 0};
+  readyMask = 0;
+  localReady = netLost = false;
+  pendingCount = 0;
   if (mode != NET) matchSeed = esp_random() | 1;
   enterShop(now);
 }
 
+// One console: the seats switched on become the tanks.
+void startLocalMatch(uint32_t now) {
+  mode = LOCAL;
+  tankCount = 0;
+  for (int s = 0; s < maxTanks; ++s)
+    if (seats[s] != SEAT_OFF) { colorOf[tankCount] = s; cpu[tankCount] = seats[s] == SEAT_CPU; ++tankCount; }
+  startMatch(now);
+}
+
+// Consoles: one tank each in joining order, then computer tanks up to the
+// number of seats the host switched on.
+void startNetMatch(uint32_t now) {
+  mode = NET;
+  localPlayer = NetLink::playerIndex;
+  matchSeed = NetLink::seed;
+  const int humans = NetLink::playerCount;
+  level = constrain((int)NetLink::startInfo[1], 0, 2);
+  tankCount = constrain(max(humans, (int)NetLink::startInfo[0]), 2, maxTanks);
+  for (int i = 0; i < maxTanks; ++i) { colorOf[i] = i; cpu[i] = i >= humans; }
+  startMatch(now);
+}
+
+// The host hands a departed console's tank to the computer.
+void makeCpu(int p, uint32_t now) {
+  if (p < 0 || p >= tankCount || cpu[p]) return;
+  cpu[p] = true;
+  if (!NetLink::isHost) return;
+  sendReliable("CPU %d", p);
+  if (stage == SHOP && !(readyMask & (1 << p))) { cpuShop(tanks[p]); sendReady(p); tryStartRound(now); }
+  if (stage == PLAY && turn == p) beginAim(now);
+}
+
 // ---- Network messages -----------------------------------------------------------------------
 void handleReliable(const char *payload, uint32_t now) {
-  int a, b, c;
-  if (sscanf(payload, "SHOT %d %d %d", &a, &b, &c) == 3) {
-    remoteShot = true; remoteAngle = a; remotePower = b; remoteWeapon = c;
+  int p, a, b, c;
+  if (sscanf(payload, "SHOT %d %d %d %d", &p, &a, &b, &c) == 4) {
+    if (pendingCount < 4 && p >= 0 && p < tankCount) pendingShots[pendingCount++] = {p, a, b, c};
   } else if (!strncmp(payload, "READY", 5)) {
-    int v[9];
-    if (sscanf(payload + 5, "%d %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8]) == 9) {
-      remoteShop.money = v[0];
-      for (int i = 0; i < weaponCount; ++i) remoteShop.ammo[i] = v[1 + i];
-      remoteShop.shields = v[8];
-      remoteReady = true;
-      if (localReady && stage == SHOP) startRound(now);
+    int v[10];
+    if (sscanf(payload + 5, "%d %d %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7], &v[8], &v[9]) == 10 &&
+        v[0] >= 0 && v[0] < tankCount) {
+      ShopState &s = shopState[v[0]];
+      s.money = v[1];
+      for (int i = 0; i < weaponCount; ++i) s.ammo[i] = v[2 + i];
+      s.shields = v[9];
+      readyMask |= 1 << v[0];
+      tryStartRound(now);
     }
+  } else if (sscanf(payload, "CPU %d", &p) == 1 && p >= 0 && p < tankCount) {
+    cpu[p] = true;
   }
 }
 
 void pollNet(uint32_t now) {
-  if (mode != NET || stage == LOBBY) return;
+  if (mode != NET || stage == LOBBY || stage == MENU) return;
   NetLink::poll(now);
   NetLink::Message m;
   while (NetLink::receive(m)) {
     char text[NetLink::maxPayload + 1];
     memcpy(text, m.data, m.len);
     text[m.len] = 0;
-    int a, b, c;
+    int p, a, b, c;
     if (m.reliable) handleReliable(text, now);
-    else if (sscanf(text, "AIM %d %d %d", &a, &b, &c) == 3) {
-      Tank &r = tanks[1 - localPlayer];
-      if (stage == PLAY && !resolving && turn != localPlayer) { r.angle = a; r.power = b; r.weapon = c; }
+    else if (sscanf(text, "AIM %d %d %d %d", &p, &a, &b, &c) == 4 && p >= 0 && p < tankCount) {
+      Tank &t = tanks[p];
+      if (stage == PLAY && !resolving && turn == p && !controls(p)) { t.angle = a; t.power = b; t.weapon = c; }
     }
   }
-  if (NetLink::lost() && !netLost) { netLost = true; netLostText = NetLink::lostReason; }
+  if (NetLink::isHost) for (int p; (p = NetLink::dropped()) >= 0;) makeCpu(p, now);
+  // Once the match is over, someone leaving is no news.
+  if (NetLink::lost() && !netLost && stage != MATCH_OVER) { netLost = true; netLostText = NetLink::lostReason; }
 }
 
 // ---- Drawing -------------------------------------------------------------------------------------
@@ -485,7 +624,7 @@ void drawButton(const TouchButton &b, const char *label, uint16_t fill, bool ena
 
 void drawTank(const Tank &t, int i) {
   const int x = (int)t.x, y = (int)t.y;
-  const uint16_t body = t.alive ? tankColors[i] : rgb(73,73,73);
+  const uint16_t body = t.alive ? color(i) : rgb(73,73,73);
   if (t.alive) {
     const float a = t.angle * PI / 180;
     gameFrame.drawWideLine(x, y - 7, x + cosf(a) * 11, y - 7 - sinf(a) * 11, 3, rgb(182,182,170));
@@ -506,13 +645,18 @@ void drawField(uint32_t now) {
     gameFrame.drawFastVLine(x, top, groundBottom - top, ((top + x / 3) / 14) % 2 ? rgb(146,73,36) : rgb(109,73,36));
     gameFrame.drawFastVLine(x, top, min(3, groundBottom - top), rgb(73,182,36));
   }
-  for (int i = 0; i < 2; ++i) drawTank(tanks[i], i);
-  // Aim guide for the player aiming on this console.
+  for (int i = 0; i < tankCount; ++i) drawTank(tanks[i], i);
   const Tank &t = tanks[turn];
-  if (stage == PLAY && !resolving && t.alive && isLocal(turn)) {
-    const float a = t.angle * PI / 180;
-    for (int d = 16; d < 16 + t.power; d += 6)
-      gameFrame.drawPixel((int)(t.x + cosf(a) * d), (int)(t.y - 7 - sinf(a) * d), TFT_WHITE);
+  if (stage == PLAY && !resolving && t.alive) {
+    // A bobbing arrow over whoever's turn it is.
+    const int bob = (now / 150) % 2 * 2, ax = (int)t.x, ay = (int)t.y - 24 - bob;
+    gameFrame.fillTriangle(ax - 4, ay, ax + 4, ay, ax, ay + 5, color(turn));
+    // Aim guide for the player aiming on this console.
+    if (isLocal(turn)) {
+      const float a = t.angle * PI / 180;
+      for (int d = 16; d < 16 + t.power; d += 6)
+        gameFrame.drawPixel((int)(t.x + cosf(a) * d), (int)(t.y - 7 - sinf(a) * d), TFT_WHITE);
+    }
   }
   for (const auto &s : shells) {
     if (!s.active) continue;
@@ -530,32 +674,38 @@ void drawField(uint32_t now) {
   }
 }
 
+// Top bar: EXIT, then a slot per tank (name, rounds won, health), then wind.
 void drawHud() {
   gameFrame.fillRect(0, 0, 320, fieldTop, rgb(0,0,36));
-  for (int i = 0; i < 2; ++i) {
+  drawButton(exitButton, "EXIT", rgb(146,0,85), true, 1);
+  const int left = 40, w = (282 - left) / tankCount, barW = w - 6;
+  for (int i = 0; i < tankCount; ++i) {
     const Tank &t = tanks[i];
-    const int x = i ? 216 : 4;
-    gameFrame.setTextColor(tankColors[i] | (turn == i ? 0x4208 : 0));
-    char label[24];
-    snprintf(label, sizeof(label), "%s%s %d", playerNames[i], isCpu(i) ? " CPU" : mode == NET && i == localPlayer ? " (YOU)" : "", t.wins);
-    if (i) gameFrame.drawRightString(label, 316, 1, 2);
-    else gameFrame.drawString(label, x, 1, 2);
-    gameFrame.fillRect(x, 17, 100, 5, rgb(73,0,0));
-    gameFrame.fillRect(x, 17, t.health, 5, t.health > 30 ? rgb(0,219,0) : rgb(255,182,0));
-    if (t.shield > 0) gameFrame.fillRect(x, 22, t.shield * 100 / shieldHp, 2, rgb(0,219,255));
+    const int x = left + i * w;
+    if (turn == i && stage == PLAY) gameFrame.fillRect(x, 0, w - 2, fieldTop, rgb(18,18,73));
+    gameFrame.setTextColor(t.alive || stage != PLAY ? color(i) : rgb(109,109,109));
+    gameFrame.drawString(name(i), x + 2, 2, 1);
+    char text[8];
+    snprintf(text, sizeof(text), "%d", t.wins);
+    gameFrame.setTextColor(TFT_WHITE);
+    gameFrame.drawRightString(text, x + w - 5, 2, 1);
+    const char *tagText = cpu[i] ? "CPU" : mode == NET && i == localPlayer ? "YOU" : "";
+    gameFrame.setTextColor(rgb(146,146,182));
+    gameFrame.drawString(tagText, x + 2, 11, 1);
+    gameFrame.fillRect(x + 2, 19, barW, 3, rgb(73,0,0));
+    gameFrame.fillRect(x + 2, 19, barW * t.health / 100, 3, t.health > 30 ? rgb(0,219,0) : rgb(255,182,0));
+    if (t.shield > 0) gameFrame.fillRect(x + 2, 22, barW * t.shield / shieldHp, 2, rgb(0,219,255));
   }
-  drawButton(exitButton, "EXIT", rgb(146,0,85));
   // Wind: an arrow whose length shows its strength.
   gameFrame.setTextColor(TFT_WHITE);
-  char text[16];
+  char text[12];
   snprintf(text, sizeof(text), "WIND %d", abs(wind));
-  gameFrame.drawCentreString(text, 180, 2, 1);
-  const int len = wind * 3;
+  gameFrame.drawCentreString(wind ? text : "CALM", 301, 2, 1);
   if (wind) {
-    gameFrame.drawFastHLine(180 - (len > 0 ? 0 : -len), 15, abs(len), rgb(146,219,255));
-    const int tip = 180 + len;
+    const int len = wind * 3 / 2, tip = 301 + len;
+    gameFrame.drawFastHLine(301 - (len > 0 ? 0 : -len), 15, abs(len), rgb(146,219,255));
     gameFrame.fillTriangle(tip, 15, tip - (wind > 0 ? 4 : -4), 12, tip - (wind > 0 ? 4 : -4), 18, rgb(146,219,255));
-  } else gameFrame.drawCentreString("CALM", 180, 12, 1);
+  }
 }
 
 int selection = 0;  // Physical buttons: 0 angle, 1 power, 2 weapon, 3 exit.
@@ -566,10 +716,10 @@ void drawControls(uint32_t now) {
   const Tank &t = tanks[turn];
   const bool mine = stage == PLAY && !resolving && isLocal(turn) && t.alive;
   if (!mine) {
-    gameFrame.setTextColor(tankColors[turn]);
-    const char *text = resolving ? "BOOM!" : isCpu(turn) ? "COMPUTER IS AIMING..." : "BLUE IS AIMING...";
-    char buf[32];
-    if (!resolving && mode == NET) { snprintf(buf, sizeof(buf), "%s IS AIMING...", playerNames[turn]); text = buf; }
+    gameFrame.setTextColor(color(turn));
+    char text[40];
+    if (resolving) snprintf(text, sizeof(text), "BOOM!");
+    else snprintf(text, sizeof(text), cpu[turn] ? "%s (CPU) IS AIMING..." : "%s IS AIMING...", name(turn));
     gameFrame.drawCentreString(text, 160, 218, 2);
     return;
   }
@@ -587,7 +737,7 @@ void drawControls(uint32_t now) {
   snprintf(value, sizeof(value), "%d", t.power);
   gameFrame.drawCentreString(value, 152, 221, 2);
   gameFrame.fillRoundRect(weaponButton.x, weaponButton.y, weaponButton.w, weaponButton.h, 7, rgb(73,36,109));
-  gameFrame.drawRoundRect(weaponButton.x, weaponButton.y, weaponButton.w, weaponButton.h, 7, TFT_WHITE);
+  gameFrame.drawRoundRect(weaponButton.x, weaponButton.y, weaponButton.w, weaponButton.h, 7, color(turn));
   gameFrame.setTextColor(weapons[t.weapon].color);
   gameFrame.drawCentreString(weapons[t.weapon].name, 240, 214, 1);
   gameFrame.setTextColor(TFT_WHITE);
@@ -602,18 +752,40 @@ void drawControls(uint32_t now) {
   }
 }
 
+int seatsOn() {
+  int n = 0;
+  for (Seat s : seats) n += s != SEAT_OFF;
+  return n;
+}
+
 void drawMenu(uint32_t now) {
   bands(0, 0, 320, 240, rgb(36,0,85), rgb(219,73,85), 10);
   drawBackButton(menuBack);
   gameFrame.setFreeFont(FSSBO12);
   drawTitle("TANK TUMBLE", 12, rgb(255,219,0), rgb(146,36,0));
   gameFrame.setFreeFont(NULL);
-  drawButton(localButton, "2 PLAYERS, 1 CONSOLE", rgb(0,109,170));
-  drawButton(cpuButton, "VS COMPUTER", rgb(0,146,85));
-  drawButton(levelButton, levelNames[level], level == 0 ? rgb(0,146,85) : level == 1 ? rgb(219,109,0) : rgb(182,0,0));
-  drawButton(consolesButton, "PLAY ON 2 CONSOLES", rgb(146,36,170));
   gameFrame.setTextColor(rgb(255,219,170));
-  gameFrame.drawCentreString("2 CONSOLES: NEARBY, NO ROUTER NEEDED", 160, 162, 1);
+  gameFrame.drawCentreString("TANKS - TAP TO CHANGE", 160, 44, 1);
+  for (int i = 0; i < maxTanks; ++i) {
+    const TouchButton &b = seatButtons[i];
+    const bool on = seats[i] != SEAT_OFF;
+    gameFrame.fillRoundRect(b.x, b.y, b.w, b.h, 7, on ? rgb(0,0,54) : rgb(36,36,54));
+    gameFrame.drawRoundRect(b.x, b.y, b.w, b.h, 7, on ? tankColors[i] : rgb(73,73,109));
+    gameFrame.fillCircle(b.x + 10, b.y + 11, 4, on ? tankColors[i] : rgb(73,73,73));
+    gameFrame.setTextColor(on ? tankColors[i] : rgb(109,109,146));
+    gameFrame.drawString(playerNames[i], b.x + 18, b.y + 4, 2);
+    gameFrame.setTextColor(on ? TFT_WHITE : rgb(109,109,146));
+    gameFrame.drawCentreString(seatNames[seats[i]], b.x + b.w / 2, b.y + 25, 1);
+  }
+  char label[32];
+  snprintf(label, sizeof(label), "PLAY %d TANKS ON 1 CONSOLE", seatsOn());
+  drawButton(playButton, label, rgb(0,109,170));
+  drawButton(levelButton, levelNames[level], level == 0 ? rgb(0,146,85) : level == 1 ? rgb(219,109,0) : rgb(182,0,0));
+  drawButton(consolesButton, "PLAY ON 2-4 CONSOLES", rgb(146,36,170));
+  gameFrame.setTextColor(rgb(255,219,170));
+  gameFrame.drawCentreString("THE COLORED BUTTON SETS HOW GOOD THE CPU IS", 160, 180, 1);
+  gameFrame.drawCentreString("CONSOLES: ONE TANK EACH. EXTRA TANKS ARE CPU", 160, 194, 1);
+  gameFrame.drawCentreString("NEARBY - NO ROUTER NEEDED", 160, 208, 1);
   UiNavigation::draw();
 }
 
@@ -621,8 +793,8 @@ void drawShop() {
   bands(0, 0, 320, 240, rgb(36,0,36), rgb(0,0,36), 6);
   const Tank &t = tanks[shopPlayer];
   char title[40];
-  snprintf(title, sizeof(title), "%s'S SHOP - ROUND %d", playerNames[shopPlayer], roundNum + 1);
-  gameFrame.setTextColor(tankColors[shopPlayer]);
+  snprintf(title, sizeof(title), "%s'S SHOP - ROUND %d", name(shopPlayer), roundNum + 1);
+  gameFrame.setTextColor(color(shopPlayer));
   gameFrame.drawString(title, 6, 6, 2);
   snprintf(title, sizeof(title), "$%d", t.money);
   gameFrame.setTextColor(rgb(255,219,0));
@@ -632,8 +804,8 @@ void drawShop() {
     b = {4, (int16_t)(26 + i * 23), 312, 21};
     const bool canBuy = i && t.money >= itemPrice(i);
     gameFrame.fillRoundRect(b.x, b.y, b.w, b.h, 5, canBuy ? rgb(36,36,109) : rgb(36,36,54));
-    const uint16_t color = i == shieldItem ? rgb(0,219,255) : weapons[i].color;
-    gameFrame.fillCircle(b.x + 10, b.y + 10, 4, color);
+    const uint16_t c = i == shieldItem ? rgb(0,219,255) : weapons[i].color;
+    gameFrame.fillCircle(b.x + 10, b.y + 10, 4, c);
     gameFrame.setTextColor(canBuy || !i ? TFT_WHITE : rgb(146,146,146));
     gameFrame.drawString(i == shieldItem ? "SHIELD" : weapons[i].name, b.x + 20, b.y + 3, 2);
     gameFrame.setTextColor(rgb(182,182,219));
@@ -649,27 +821,38 @@ void drawShop() {
     if (i) gameFrame.drawRightString(right, b.x + 306, b.y + 3, 2);
   }
   gameFrame.setTextColor(rgb(182,182,219));
-  gameFrame.drawString(localReady ? "WAITING FOR THE OTHER PLAYER..." : "TAP AN ITEM TO BUY IT", 6, 220, 1);
+  if (localReady) {
+    // Who the round is waiting for.
+    char line[48] = "WAITING FOR";
+    for (int i = 0; i < tankCount; ++i)
+      if (!(readyMask & (1 << i))) { strncat(line, " ", sizeof(line) - strlen(line) - 1); strncat(line, name(i), sizeof(line) - strlen(line) - 1); }
+    gameFrame.drawString(line, 6, 220, 1);
+  } else gameFrame.drawString("TAP AN ITEM TO BUY IT", 6, 220, 1);
   drawButton(doneButton, localReady ? "WAITING" : "DONE", rgb(0,146,0), !localReady);
   UiNavigation::draw();
 }
 
 void drawResult() {
   GameGfx::darkenRect(0, fieldTop, 320, groundBottom - fieldTop);
-  gameFrame.fillRoundRect(30, 60, 260, 136, 12, rgb(0,0,36));
-  const uint16_t c = roundWinner >= 0 ? tankColors[roundWinner] : TFT_WHITE;
-  gameFrame.drawRoundRect(30, 60, 260, 136, 12, c);
+  gameFrame.fillRoundRect(26, 56, 268, 140, 12, rgb(0,0,36));
+  const uint16_t c = roundWinner >= 0 ? color(roundWinner) : TFT_WHITE;
+  gameFrame.drawRoundRect(26, 56, 268, 140, 12, c);
   char line[40];
-  if (stage == MATCH_OVER) snprintf(line, sizeof(line), "%s WINS THE MATCH!", playerNames[tanks[0].wins >= roundsToWin ? 0 : 1]);
-  else if (roundWinner < 0) snprintf(line, sizeof(line), "BOTH TANKS ARE OUT!");
-  else snprintf(line, sizeof(line), "%s WINS ROUND %d!", playerNames[roundWinner], roundNum);
-  gameFrame.setTextColor(c);
-  gameFrame.drawCentreString(line, 160, 74, 4);
-  snprintf(line, sizeof(line), "RED %d  -  %d BLUE", tanks[0].wins, tanks[1].wins);
-  gameFrame.setTextColor(TFT_WHITE);
-  gameFrame.drawCentreString(line, 160, 108, 2);
+  const int champ = matchWinner();
+  if (stage == MATCH_OVER) snprintf(line, sizeof(line), "%s WINS THE MATCH!", name(champ));
+  else if (roundWinner < 0) snprintf(line, sizeof(line), "NO TANKS LEFT!");
+  else snprintf(line, sizeof(line), "%s WINS ROUND %d!", name(roundWinner), roundNum);
+  gameFrame.setTextColor(stage == MATCH_OVER ? color(champ) : c);
+  gameFrame.drawCentreString(line, 160, 68, 4);
+  // Rounds won so far, one column per tank.
+  const int colW = 248 / tankCount;
+  for (int i = 0; i < tankCount; ++i) {
+    snprintf(line, sizeof(line), "%s %d", name(i), tanks[i].wins);
+    gameFrame.setTextColor(color(i));
+    gameFrame.drawCentreString(line, 36 + colW * i + colW / 2, 104, 2);
+  }
   gameFrame.setTextColor(rgb(182,182,219));
-  gameFrame.drawCentreString("FIRST TO 3 ROUNDS WINS", 160, 128, 1);
+  gameFrame.drawCentreString("FIRST TO 3 ROUNDS WINS", 160, 132, 1);
   const bool again = stage == ROUND_OVER || mode != NET;
   if (again) drawButton(nextButton, stage == MATCH_OVER ? "PLAY AGAIN" : "TO THE SHOP", rgb(0,146,0));
   drawButton(leaveButton, "MENU", COLOR_PURPLE);
@@ -703,8 +886,8 @@ int navItems(const TouchButton **items) {
   if (netLost && stage >= SHOP) { items[n++] = &leaveButton; return n; }
   switch (stage) {
     case MENU:
-      items[n++] = &localButton; items[n++] = &cpuButton; items[n++] = &levelButton;
-      items[n++] = &consolesButton;
+      for (int i = 0; i < maxTanks; ++i) items[n++] = &seatButtons[i];
+      items[n++] = &playButton; items[n++] = &levelButton; items[n++] = &consolesButton;
       return n;
     case LOBBY: return NetLink::navItems(items);
     case SHOP:
@@ -750,10 +933,10 @@ void nextWeapon(Tank &t) {
   }
 }
 
-void localFire(uint32_t now) {
-  Tank &t = tanks[turn];
-  if (mode == NET) sendReliable("SHOT %d %d %d", t.angle, t.power, t.weapon);
-  fire(turn, t.angle, t.power, t.weapon);
+// Fires the turn's tank from this console, telling the others.
+void fireHere(int angle, int power, int weapon) {
+  if (mode == NET) sendReliable("SHOT %d %d %d %d", turn, angle, power, weapon);
+  fire(turn, angle, power, weapon);
 }
 
 bool touchWasDown = false;
@@ -791,14 +974,28 @@ void updateAim(uint32_t now, bool touching, bool tapped, uint16_t x, uint16_t y,
       t.power = constrain((int)(sqrtf(dx * dx + dy * dy) * 100 / 160), 5, 100);
     }
   }
-  if ((tapped && fireButton.contains(x, y)) || ((pressed & 4) && selection != 3)) { localFire(now); return; }
+  if ((tapped && fireButton.contains(x, y)) || ((pressed & 4) && selection != 3)) { fireHere(t.angle, t.power, t.weapon); return; }
   if ((pressed & 4) && selection == 3) { leaveToMenu(); return; }
-  if (mode == NET && now - lastAimSent > 150 && (t.angle != sentAngle || t.power != sentPower || t.weapon != sentWeapon)) {
-    lastAimSent = now; sentAngle = t.angle; sentPower = t.power; sentWeapon = t.weapon;
-    char text[40];
-    snprintf(text, sizeof(text), "AIM %d %d %d", t.angle, t.power, t.weapon);
-    NetLink::sendFast(text, strlen(text) + 1);
-  }
+}
+
+// The computer swings its barrel to the planned aim, then fires.
+void updateCpu(uint32_t now) {
+  Tank &t = tanks[turn];
+  if ((int32_t)(now - cpuReadyAt) < 0) return;
+  if (!cpuPlanned) { cpuPlan(turn); return; }
+  if (t.angle != cpuAngle) t.angle += t.angle < cpuAngle ? 1 : -1;
+  else if (t.power != cpuPower) t.power += t.power < cpuPower ? 1 : -1;
+  else fireHere(t.angle, t.power, t.weapon);
+}
+
+// Lets the other consoles watch this console's barrel move.
+void sendAim(uint32_t now) {
+  const Tank &t = tanks[turn];
+  if (now - lastAimSent < 150 || (t.angle == sentAngle && t.power == sentPower && t.weapon == sentWeapon)) return;
+  lastAimSent = now; sentAngle = t.angle; sentPower = t.power; sentWeapon = t.weapon;
+  char text[40];
+  snprintf(text, sizeof(text), "AIM %d %d %d %d", turn, t.angle, t.power, t.weapon);
+  NetLink::sendFast(text, strlen(text) + 1);
 }
 
 void update(uint32_t now, bool touching, bool tapped, uint16_t x, uint16_t y, uint8_t held, uint8_t pressed) {
@@ -813,25 +1010,33 @@ void update(uint32_t now, bool touching, bool tapped, uint16_t x, uint16_t y, ui
     case MENU:
       if (!tapped) break;
       if (menuBack.contains(x, y)) { drawGameList(); return; }
-      if (localButton.contains(x, y)) { mode = LOCAL; startMatch(now); GameAudio::play(GameAudio::Click); }
-      else if (cpuButton.contains(x, y)) { mode = VS_CPU; startMatch(now); GameAudio::play(GameAudio::Click); }
+      for (int i = 0; i < maxTanks; ++i)
+        if (seatButtons[i].contains(x, y)) {
+          // PLAYER -> CPU -> OFF, keeping at least 2 tanks.
+          Seat next = (Seat)((seats[i] + 1) % 3);
+          if (next == SEAT_OFF && seatsOn() <= 2) next = SEAT_PLAYER;
+          seats[i] = next;
+          GameAudio::play(GameAudio::Click);
+        }
+      if (playButton.contains(x, y)) { startLocalMatch(now); GameAudio::play(GameAudio::Click); }
       else if (levelButton.contains(x, y)) { level = (level + 1) % 3; GameAudio::play(GameAudio::Click); }
-      else if (consolesButton.contains(x, y)) { NetLink::begin("TT2"); stage = LOBBY; GameAudio::play(GameAudio::Click); }
+      else if (consolesButton.contains(x, y)) {
+        const uint8_t setup[2] = {(uint8_t)seatsOn(), (uint8_t)level};
+        NetLink::beginGroup("TT3", maxTanks, setup, 2);
+        stage = LOBBY;
+        GameAudio::play(GameAudio::Click);
+      }
       break;
     case LOBBY:
       switch (NetLink::lobbyUpdate(now, tapped, x, y)) {
         case NetLink::CANCELLED: stage = MENU; break;
-        case NetLink::JOINED:
-          mode = NET;
-          localPlayer = NetLink::isHost ? 0 : 1;
-          matchSeed = NetLink::seed;
-          startMatch(now);
-          break;
+        case NetLink::JOINED: startNetMatch(now); break;
         default: break;
       }
       break;
     case SHOP:
-      if (!tapped || localReady) break;
+      tryStartRound(now);
+      if (stage != SHOP || !tapped || localReady) break;
       if (doneButton.contains(x, y)) { GameAudio::play(GameAudio::Click); finishShop(now); break; }
       for (int i = 1; i < shopRows; ++i) if (shopButtons[i].contains(x, y)) buy(i);
       break;
@@ -846,19 +1051,21 @@ void update(uint32_t now, bool touching, bool tapped, uint16_t x, uint16_t y, ui
       simClock = now;
       Tank &t = tanks[turn];
       if (!t.alive) { endTurn(now); break; }
-      if (isCpu(turn)) {
-        if ((int32_t)(now - cpuReadyAt) < 0) break;
-        if (!cpuPlanned) { cpuPlan(); break; }
-        // Swing the barrel to the chosen aim, then fire.
-        if (t.angle != cpuAngle) t.angle += t.angle < cpuAngle ? 1 : -1;
-        else if (t.power != cpuPower) t.power += t.power < cpuPower ? 1 : -1;
-        else { fire(turn, t.angle, t.power, t.weapon); }
-      } else if (isLocal(turn)) updateAim(now, touching, tapped, x, y, held, pressed);
-      else if (remoteShot) {
-        remoteShot = false;
-        t.angle = remoteAngle; t.power = remotePower; t.weapon = remoteWeapon;
-        fire(turn, remoteAngle, remotePower, remoteWeapon);
+      // Shots from other consoles, in the order they were fired.
+      while (pendingCount && !tanks[pendingShots[0].p].alive) {
+        for (int i = 1; i < pendingCount; ++i) pendingShots[i - 1] = pendingShots[i];
+        --pendingCount;
       }
+      if (pendingCount && pendingShots[0].p == turn) {
+        const PendingShot s = pendingShots[0];
+        for (int i = 1; i < pendingCount; ++i) pendingShots[i - 1] = pendingShots[i];
+        --pendingCount;
+        fire(turn, s.angle, s.power, s.weapon);
+        break;
+      }
+      if (runsCpu(turn)) updateCpu(now);
+      else if (isLocal(turn)) updateAim(now, touching, tapped, x, y, held, pressed);
+      if (mode == NET && stage == PLAY && !resolving && controls(turn)) sendAim(now);
       break;
     }
     case ROUND_OVER:
@@ -881,7 +1088,7 @@ void beginTankTumble() {
   GameAudio::stop();
   GameAudio::play(GameAudio::Click);
   gameState = TANK_TUMBLE;
-  // A local or computer match in progress resumes; network games end on exit.
+  // A one-console match in progress resumes; network games end on exit.
   if (TankTumble::stage == TankTumble::LOBBY || TankTumble::mode == TankTumble::NET) {
     NetLink::close();
     TankTumble::stage = TankTumble::MENU;

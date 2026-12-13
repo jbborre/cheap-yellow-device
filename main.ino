@@ -758,7 +758,8 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
       context+=Memory::navContext();
       count=Memory::navItems(items); back=Memory::navBack(); break;
     case TANK_TUMBLE:
-      context+=(int)TankTumble::stage;
+      // Lobby screens each get their own focus: 1 + 8 + state stays below 16.
+      context+=(int)TankTumble::stage+(TankTumble::stage==TankTumble::LOBBY ? 8+NetLink::navContext()%7 : 0);
       count=TankTumble::navItems(items); back=TankTumble::backButton(); break;
     case LANTERN_HOLLOW:
       context+=(int)LanternHollow::mode;

@@ -292,6 +292,60 @@ def brute(c, pose, s=1.25):
     return figure(c, pose, s, look, mid=mid)
 
 
+def hookman(c, pose, s=1.4):
+    """Iron Hook, the shipwreck's hard-mode mini boss: a steel hook for a hand."""
+    skin, coat, steel = (219, 150, 90), (30, 44, 110), (190, 190, 205)
+    look = Look((50, 40, 30), (30, 24, 20), coat, coat, (90, 50, 20), skin, fist=1.1)
+
+    def back(c, J, s):
+        hip = J["hip"]
+        # Coat tails flapping behind.
+        pts = [(hip[0] + 3 * s, hip[1] - 2 * s), (hip[0] - 11 * s, hip[1] + 1 * s), (hip[0] - 14 * s, -3 * s),
+               (hip[0] - 8 * s, -7 * s), (hip[0] - 4 * s, -4 * s), (hip[0] + 3 * s, -9 * s)]
+        c.shade(c.poly(pts), darker(coat, 0.3))
+
+    def mid(c, J, s):
+        up, right, sh, hd, t, hip = J["up"], J["right"], J["shoulder"], J["head"], J["torso"], J["hip"]
+        # Open coat over a striped shirt.
+        shirt = t & c.poly([tuple(sh + right * 0.5 * s + up * 3 * s), tuple(sh + right * 5 * s + up * 3 * s),
+                            tuple(hip + right * 4 * s), tuple(hip - right * 0.5 * s)])
+        c.paint(shirt, (240, 240, 240))
+        for i in range(6):
+            c.paint(shirt & c.rect(-30 * s, sh[1] + (2 + i * 3.4) * s, 60 * s, 1.4 * s), (20, 20, 20))
+        for i in range(3):
+            c.shade(c.circle(*(sh - right * 0.8 * s - up * (5 + i * 5) * s), 0.9 * s), (219, 182, 0))
+        c.shade(c.capsule(hip + up * 1.5 * s - right * 6 * s, hip + up * 1.5 * s + right * 6 * s, 1.4 * s), (40, 24, 10))
+        c.shade(c.rrect(hip[0] - 2 * s, hip[1] - 3.6 * s, 4.5 * s, 3.2 * s, 0.8 * s), (230, 190, 30))
+        # Bald head, ginger beard, eye patch and a gold earring.
+        c.paint(c.circle(hd[0] - 2 * s, hd[1] - 4 * s, 1.6 * s), lighter(skin, 0.5))
+        beard = c.circle(hd[0] + 2 * s, hd[1] + 5 * s, 5 * s) | c.circle(hd[0] - 1 * s, hd[1] + 4 * s, 4 * s)
+        c.shade(beard, (200, 80, 20), hi=(250, 140, 40))
+        c.paint(c.line((hd[0] - 6 * s, hd[1] - 4.5 * s), (hd[0] + 6 * s, hd[1] + 0.5 * s), 0.7 * s), INK)
+        c.paint(c.circle(hd[0] + 3.2 * s, hd[1] - 1 * s, 2.0 * s), INK)
+        c.paint(c.line((hd[0] + 0.5 * s, hd[1] - 4.4 * s), (hd[0] + 6 * s, hd[1] - 3 * s), 0.9 * s), INK)  # Scowl.
+        c.paint(c.circle(hd[0] - 1 * s, hd[1] + 2 * s, 0.9 * s), (255, 210, 0))
+
+    def weapon(c, J, s):
+        # The hook: a short steel shank out of the cuff, then a big curve and a sharp point.
+        h, d = J["fhand"], J["ffore"]
+        n = perp(d)
+        b = h + d * 8 * s
+        c.shade(c.capsule(h, b, 1.8 * s), steel, hi=(255, 255, 255), lo=darker(steel, 0.4), k=0.6)
+        R = 8.5 * s
+        cc = b - n * R
+        fs = np.linspace(0, math.pi * 1.1, 16)
+        pts = [tuple(cc + R * (math.cos(f) * n + math.sin(f) * d)) for f in fs]
+        c.shade(c.polyline(pts, 2.0 * s), steel, hi=(255, 255, 255), lo=darker(steel, 0.4), k=0.6)
+        f = fs[-1]
+        end = np.array(pts[-1])
+        tangent = -math.sin(f) * n + math.cos(f) * d
+        side = perp(tangent)
+        tip = [tuple(end + side * 2.4 * s), tuple(end - side * 2.4 * s), tuple(end + tangent * 6 * s)]
+        c.shade(c.poly(tip), steel, hi=(255, 255, 255), lo=darker(steel, 0.4), k=0.6)
+
+    return figure(c, pose, s, look, back=back, mid=mid, weapon=weapon)
+
+
 def captain(c, pose, s=1.55):
     """Davy Jones, the ghost captain of the shipwreck."""
     skin, coat = (150, 215, 185), (36, 80, 80)
@@ -453,6 +507,7 @@ ROSTER = [
     ("Thug", thug, 1.0, ["idle", "walk1", "walk2", "windup", "hurt"]),
     ("BigThug", big_thug, 1.3, ["idle", "walk1", "walk2", "windup", "hurt"]),
     ("Brock", brock, 1.55, ["idle", "walk1", "walk2", "windup", "dash", "hurt"]),
+    ("Hook", hookman, 1.4, ["idle", "walk1", "walk2", "raise", "hurt"]),
 ]
 
 
