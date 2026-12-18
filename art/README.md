@@ -1,11 +1,12 @@
 # Game art
 
-Pre-rendered images for **Black Knight** and **Road Trip Rally**. The games draw
+Pre-rendered images for **Black Knight**, **Road Trip Rally** and **Nova Strike**. The games draw
 these instead of building every character and building out of circles and lines.
 
 ```
 art/blackknight/*.png   fighters, the shipwreck and the city street
 art/roadtrip/*.png      sky panoramas, roadside scenery and cars
+art/nova/*.png          ships, missiles, power-ups, explosions and planets
 art/manifest.json       each image's C name and anchor point
 tools/art/              the scripts that draw and convert the art
 include/art/*.h         generated C headers the games include (don't edit)
@@ -47,5 +48,5 @@ character's feet are, update that image's `anchor` in `art/manifest.json`
 
 ## Flash space
 
-All the art takes about 740 KB of the ESP32's flash. The whole program,
-art included, is about 1.3 MB of the 1.9 MB available.
+All the art takes about 790 KB of the ESP32's flash. The whole program,
+art included, is about 2.1 MB of the 3 MB available.

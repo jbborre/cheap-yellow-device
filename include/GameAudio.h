@@ -40,6 +40,9 @@ int volumePercent() { return percent; }
 Effect current=Click;
 uint32_t started=0;
 uint16_t engineHz=0, outputHz=0;
+// A single musical note (Beat The Beat), until noteUntil.
+uint16_t noteHz=0;
+uint32_t noteUntil=0;
 
 void enableAmplifier(bool on) {
 #ifndef GAME_AUDIO_HOST_TEST
@@ -113,7 +116,7 @@ void begin() {
 #endif
   enableAmplifier(ready && enabled && volume>0);
 }
-void stop() { playing=false; engineHz=0; output(0); }
+void stop() { playing=false; engineHz=0; noteHz=0; output(0); }
 // Deliberately independent of the CW generator and note scheduler. This
 // short, blocking diagnostic runs only from TEST SOUND, never during a game.
 bool testDirectDac() {
@@ -171,7 +174,17 @@ void update(uint32_t now) {
     if (note<p.count) { output(p.notes[note]); return; }
     playing=false;
   }
+  if (noteHz && (int32_t)(now-noteUntil)<0) { output(noteHz); return; }
+  noteHz=0;
   output(engineHz);
+}
+// Plays one note for ms milliseconds; hz 0 stops it. Effects still cut in.
+void note(uint16_t hz, uint16_t ms) {
+  if (!enabled || !ready || !volume) return;
+  playing=false;
+  noteHz=hz;
+  noteUntil=millis()+ms;
+  output(hz);
 }
 void play(Effect effect) {
   if (!enabled || !ready || !volume) return;

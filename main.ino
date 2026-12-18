@@ -69,7 +69,7 @@ struct TouchButton {
 #include "include/UiNavigation.h"
 
 enum GameState { HOME_MENU, GAME_LIST, SAUCER_PLAYING, SAUCER_RESULTS, YODA_PLAYING, CITY_DRIVING, ZOMBIE_CRASH, BLACK_KNIGHT, SETTINGS, ROAD_TRIP, CHESS, CHEESE_CHASE, LANTERN_HOLLOW, TANK_TUMBLE,
-                 SQUISHY_MAKER, MEMORY_MATCH };
+                 SQUISHY_MAKER, MEMORY_MATCH, NOVA_STRIKE, TICK_TOCK, MAKE_24 };
 GameState gameState = HOME_MENU;
 bool touchWasDown = false;
 const TouchButton settingsButton={5,5,36,30};
@@ -376,7 +376,31 @@ void drawHomeMenu() {
 // Small hand-drawn icon for each game card, centered on (x, y).
 void drawGameIcon(int game, int x, int y, uint32_t now) {
   using GameGfx::rgb;
-  if (game==9) {
+  if (game==13) {
+    // A card with 24 on it.
+    gameFrame.fillRoundRect(x-9,y-12,19,24,3,TFT_WHITE);
+    gameFrame.drawRoundRect(x-9,y-12,19,24,3,rgb(0,182,255));
+    gameFrame.setTextColor(rgb(219,36,73));
+    gameFrame.drawCentreString("24",x+1,y-7,2);
+  } else if (game==12) {
+    // A ticking stopwatch with a speech bubble.
+    gameFrame.fillCircle(x-3,y+2,9,rgb(255,219,0));
+    gameFrame.fillCircle(x-3,y+2,7,TFT_WHITE);
+    gameFrame.fillRect(x-5,y-10,5,3,rgb(255,219,0));
+    gameFrame.drawLine(x-3,y+2,x-3,y-3,TFT_BLACK);
+    gameFrame.drawLine(x-3,y+2,x+1,y+4,TFT_BLACK);
+    gameFrame.fillRoundRect(x+4,y-11,11,8,3,rgb(255,109,182));
+    gameFrame.fillTriangle(x+6,y-4,x+9,y-4,x+5,y-1,rgb(255,109,182));
+  } else if (game==11) {
+    // A fighter firing its laser up the tile.
+    gameFrame.fillRect(x-1,y-12,3,8,rgb(219,109,255));
+    gameFrame.drawFastVLine(x,y-12,8,TFT_WHITE);
+    gameFrame.fillTriangle(x,y-5,x-4,y+6,x+4,y+6,rgb(219,219,255));
+    gameFrame.fillTriangle(x-3,y+1,x-11,y+7,x-3,y+7,rgb(0,109,255));
+    gameFrame.fillTriangle(x+3,y+1,x+11,y+7,x+3,y+7,rgb(0,109,255));
+    gameFrame.fillCircle(x,y,1,rgb(0,219,255));
+    gameFrame.fillRect(x-2,y+7,4,3,rgb(255,146,0));
+  } else if (game==9) {
     // Little pink squishy with a happy face.
     gameFrame.fillEllipse(x,y+2,13,9,rgb(255,182,219));
     gameFrame.fillCircle(x-4,y+1,2,rgb(36,0,36));
@@ -503,6 +527,9 @@ const GameEntry gameEntries[] = {
   {6,"CHEESE CHASE",GameGfx::rgb(255,182,0)},
   {7,"LANTERN HOLLOW",GameGfx::rgb(146,73,255)},
   {8,"TANK TUMBLE",GameGfx::rgb(73,182,36)},
+  {11,"NOVA STRIKE",GameGfx::rgb(73,109,255)},
+  {12,"TICK TOCK TALK",GameGfx::rgb(255,182,0)},
+  {13,"MAKE 24",GameGfx::rgb(0,182,255)},
 #if !EVIE_HOME
   {9,"SQUISHY MAKER",GameGfx::rgb(255,73,182)},
   {10,"MEMORY MATCH",GameGfx::rgb(255,109,146)},
@@ -649,6 +676,9 @@ void touchCalibrate() {
 #include "include/TankTumble.h"
 #include "include/SquishyMaker.h"
 #include "include/MemoryMatch.h"
+#include "include/NovaStrike.h"
+#include "include/TickTockTalk.h"
+#include "include/Make24.h"
 
 // Starts the game on a list card. Cards are matched by icon number, so each
 // owner's list can be in its own order.
@@ -665,6 +695,9 @@ void launchGame(int index) {
     case 8: beginTankTumble(); break;
     case 9: beginSquishyMaker(); break;
     case 10: beginMemoryMatch(); break;
+    case 11: beginNovaStrike(); break;
+    case 12: beginTickTock(); break;
+    case 13: beginMake24(); break;
   }
 }
 
@@ -754,6 +787,15 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
     case SQUISHY_MAKER:
       context+=(int)Squishy::stage*4+Squishy::step;
       count=Squishy::navItems(items); back=&Squishy::exitButton; break;
+    case MAKE_24:
+      context+=Make24::navContext();
+      count=Make24::navItems(items); back=Make24::navBack(); break;
+    case TICK_TOCK:
+      context+=(int)TickTock::stage;
+      count=TickTock::navItems(items); back=TickTock::navBack(); break;
+    case NOVA_STRIKE:
+      context+=(int)NovaStrike::stage;
+      count=NovaStrike::navItems(items); back=NovaStrike::navBack(); break;
     case MEMORY_MATCH:
       context+=Memory::navContext();
       count=Memory::navItems(items); back=Memory::navBack(); break;
@@ -823,6 +865,9 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
     else if (gameState==TANK_TUMBLE) TankTumble::render();
     else if (gameState==SQUISHY_MAKER) Squishy::render();
     else if (gameState==MEMORY_MATCH) Memory::render();
+    else if (gameState==NOVA_STRIKE) NovaStrike::render();
+    else if (gameState==TICK_TOCK) TickTock::render();
+    else if (gameState==MAKE_24) Make24::render();
   }
   const TouchButton *activate=(pressed & 8) ? back : (pressed & 4) ? UiNavigation::target : nullptr;
   if (activate) {
@@ -876,6 +921,9 @@ void sleepFromBootButton() {
   RoadTrip::lastFrame += pausedFor;
   TankTumble::pause(pausedFor);
   Memory::pause(pausedFor);
+  NovaStrike::pause(pausedFor);
+  TickTock::pause(pausedFor);
+  Make24::pause(pausedFor);
   // A finger left on the screen must not become a new tap on waking.
   touchWasDown = touch.touched();
   if (error != ESP_OK) Serial.printf("Sleep failed: %s\n", esp_err_to_name(error));
@@ -994,6 +1042,12 @@ void loop() {
     updateBlackKnight(now, tapped, x, y, ExpanderButtons::held, ExpanderButtons::pressed);
   } else if (gameState == SQUISHY_MAKER) {
     Squishy::update(now, tapped, x, y);
+  } else if (gameState == MAKE_24) {
+    Make24::update(now, tapped, x, y);
+  } else if (gameState == TICK_TOCK) {
+    TickTock::update(now, tapped, x, y, ExpanderButtons::pressed);
+  } else if (gameState == NOVA_STRIKE) {
+    NovaStrike::update(now, touching, tapped, x, y, ExpanderButtons::held, ExpanderButtons::pressed);
   } else if (gameState == MEMORY_MATCH) {
     Memory::update(now, tapped, x, y);
   } else if (gameState == TANK_TUMBLE) {

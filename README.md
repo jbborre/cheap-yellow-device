@@ -35,6 +35,9 @@ We added to it along the way:
 | **Tank Tumble** | Tanks on hills take turns firing shells: set the angle and power, watch the wind, and blast the hills apart. Spend your winnings in the shop between rounds. Up to 4 tanks (RED, BLUE, GREEN, GOLD), each a player or the computer: take turns on one console, or link 2-4 consoles with NEARBY (no router needed). |
 | **Squishy Maker** | Design your own squishy: pick its shape, color, face and extras, then admire it. |
 | **Memory Match** | Flip cards to find the matching animal pairs, on your own, with a friend, against the computer, or with a friend on another console. |
+| **Nova Strike** | A space shooter: slide your fighter left and right while waves of drones, gunships and missile carriers attack, then beat the dreadnought at the end of each sector. The guns fire by themselves; P2 fires homing missiles, P3 the laser once its meter is full (P0 + P1 together pauses). Or drag to steer and tap MSL / LASER. Catch B, M, S and L power-ups for more guns, missiles, shield and laser. |
+| **Tick Tock Talk** | A pass-around word game for two teams. Pick a theme (Star Wars, Disney, Pop Culture, Movies or Original), then describe the word on the screen without saying it. When your team guesses, tap GOT IT (or P2) and pass the console on; SKIP (P0) gives a new word. A hidden timer ticks faster and faster, and whoever is holding it at the buzzer gives the other team a point. P3 pauses. |
+| **Make 24** | The classic math puzzle: use all four numbers, each once, with + - x / to make 24. Tap a number, an operator, then another number to combine them. EASY, MEDIUM or HARD (numbers up to 13, sometimes needing fractions). PRACTICE keeps a streak, with HINT and SKIP (which shows an answer); 2-MIN RUSH counts how many you solve. Every puzzle has an answer. |
 
 The game list has more than one page: tap **NEXT** in the top corner to see the rest.
 
@@ -218,6 +221,6 @@ The more you describe, the better the result. Tell the assistant **what the game
 
 - Built with [PlatformIO](https://platformio.org/) and the Arduino framework for the ESP32.
 - Graphics are drawn to an off-screen 320×240 frame, and only the parts that changed are sent to the display, so animation stays smooth even over a slow connection.
-- Black Knight and Road Trip Rally use pre-rendered pixel art stored in flash. See [art/README.md](art/README.md) to change it or draw your own.
+- Black Knight, Road Trip Rally and Nova Strike use pre-rendered pixel art stored in flash. See [art/README.md](art/README.md) to change it or draw your own.
 - The same code runs on both the 2.8-inch (ILI9341) and 4-inch (ST7796S) boards; pick the matching build. [DISPLAY.md](DISPLAY.md) covers pins, wiring, battery sensing and performance.
 - Settings, the pet's state and game unlocks are saved in the ESP32's built-in flash memory, so they survive power-offs.

@@ -1042,5 +1042,463 @@
     23
    ]
   }
+ ],
+ "NovaArt": [
+  {
+   "file": "nova/player_level.png",
+   "name": "playerLevel",
+   "anchor": [
+    15,
+    17
+   ]
+  },
+  {
+   "file": "nova/player_bank.png",
+   "name": "playerBank",
+   "anchor": [
+    8,
+    17
+   ]
+  },
+  {
+   "file": "nova/dart.png",
+   "name": "dart",
+   "anchor": [
+    10,
+    9
+   ]
+  },
+  {
+   "file": "nova/raider.png",
+   "name": "raider",
+   "anchor": [
+    15,
+    14
+   ]
+  },
+  {
+   "file": "nova/lancer.png",
+   "name": "lancer",
+   "anchor": [
+    22,
+    20
+   ]
+  },
+  {
+   "file": "nova/hornet.png",
+   "name": "hornet",
+   "anchor": [
+    20,
+    12
+   ]
+  },
+  {
+   "file": "nova/carrier.png",
+   "name": "carrier",
+   "anchor": [
+    17,
+    10
+   ]
+  },
+  {
+   "file": "nova/dreadnought.png",
+   "name": "dreadnought",
+   "anchor": [
+    81,
+    41
+   ]
+  },
+  {
+   "file": "nova/rockbig.png",
+   "name": "rockBig",
+   "anchor": [
+    14,
+    14
+   ]
+  },
+  {
+   "file": "nova/rockmid.png",
+   "name": "rockMid",
+   "anchor": [
+    10,
+    10
+   ]
+  },
+  {
+   "file": "nova/rocksmall.png",
+   "name": "rockSmall",
+   "anchor": [
+    6,
+    7
+   ]
+  },
+  {
+   "file": "nova/missile_mine_0.png",
+   "name": "missileMine0",
+   "anchor": [
+    3,
+    5
+   ]
+  },
+  {
+   "file": "nova/missile_mine_1.png",
+   "name": "missileMine1",
+   "anchor": [
+    5,
+    5
+   ]
+  },
+  {
+   "file": "nova/missile_mine_2.png",
+   "name": "missileMine2",
+   "anchor": [
+    6,
+    5
+   ]
+  },
+  {
+   "file": "nova/missile_mine_3.png",
+   "name": "missileMine3",
+   "anchor": [
+    7,
+    3
+   ]
+  },
+  {
+   "file": "nova/missile_mine_4.png",
+   "name": "missileMine4",
+   "anchor": [
+    8,
+    3
+   ]
+  },
+  {
+   "file": "nova/missile_mine_5.png",
+   "name": "missileMine5",
+   "anchor": [
+    7,
+    5
+   ]
+  },
+  {
+   "file": "nova/missile_mine_6.png",
+   "name": "missileMine6",
+   "anchor": [
+    6,
+    6
+   ]
+  },
+  {
+   "file": "nova/missile_mine_7.png",
+   "name": "missileMine7",
+   "anchor": [
+    5,
+    7
+   ]
+  },
+  {
+   "file": "nova/missile_mine_8.png",
+   "name": "missileMine8",
+   "anchor": [
+    3,
+    8
+   ]
+  },
+  {
+   "file": "nova/missile_mine_9.png",
+   "name": "missileMine9",
+   "anchor": [
+    3,
+    7
+   ]
+  },
+  {
+   "file": "nova/missile_mine_10.png",
+   "name": "missileMine10",
+   "anchor": [
+    5,
+    6
+   ]
+  },
+  {
+   "file": "nova/missile_mine_11.png",
+   "name": "missileMine11",
+   "anchor": [
+    5,
+    5
+   ]
+  },
+  {
+   "file": "nova/missile_mine_12.png",
+   "name": "missileMine12",
+   "anchor": [
+    5,
+    3
+   ]
+  },
+  {
+   "file": "nova/missile_mine_13.png",
+   "name": "missileMine13",
+   "anchor": [
+    5,
+    3
+   ]
+  },
+  {
+   "file": "nova/missile_mine_14.png",
+   "name": "missileMine14",
+   "anchor": [
+    5,
+    5
+   ]
+  },
+  {
+   "file": "nova/missile_mine_15.png",
+   "name": "missileMine15",
+   "anchor": [
+    4,
+    5
+   ]
+  },
+  {
+   "file": "nova/missile_foe_0.png",
+   "name": "missileFoe0",
+   "anchor": [
+    3,
+    5
+   ]
+  },
+  {
+   "file": "nova/missile_foe_1.png",
+   "name": "missileFoe1",
+   "anchor": [
+    5,
+    5
+   ]
+  },
+  {
+   "file": "nova/missile_foe_2.png",
+   "name": "missileFoe2",
+   "anchor": [
+    6,
+    5
+   ]
+  },
+  {
+   "file": "nova/missile_foe_3.png",
+   "name": "missileFoe3",
+   "anchor": [
+    7,
+    3
+   ]
+  },
+  {
+   "file": "nova/missile_foe_4.png",
+   "name": "missileFoe4",
+   "anchor": [
+    8,
+    3
+   ]
+  },
+  {
+   "file": "nova/missile_foe_5.png",
+   "name": "missileFoe5",
+   "anchor": [
+    7,
+    5
+   ]
+  },
+  {
+   "file": "nova/missile_foe_6.png",
+   "name": "missileFoe6",
+   "anchor": [
+    6,
+    6
+   ]
+  },
+  {
+   "file": "nova/missile_foe_7.png",
+   "name": "missileFoe7",
+   "anchor": [
+    5,
+    7
+   ]
+  },
+  {
+   "file": "nova/missile_foe_8.png",
+   "name": "missileFoe8",
+   "anchor": [
+    3,
+    8
+   ]
+  },
+  {
+   "file": "nova/missile_foe_9.png",
+   "name": "missileFoe9",
+   "anchor": [
+    3,
+    7
+   ]
+  },
+  {
+   "file": "nova/missile_foe_10.png",
+   "name": "missileFoe10",
+   "anchor": [
+    5,
+    6
+   ]
+  },
+  {
+   "file": "nova/missile_foe_11.png",
+   "name": "missileFoe11",
+   "anchor": [
+    5,
+    5
+   ]
+  },
+  {
+   "file": "nova/missile_foe_12.png",
+   "name": "missileFoe12",
+   "anchor": [
+    5,
+    3
+   ]
+  },
+  {
+   "file": "nova/missile_foe_13.png",
+   "name": "missileFoe13",
+   "anchor": [
+    5,
+    3
+   ]
+  },
+  {
+   "file": "nova/missile_foe_14.png",
+   "name": "missileFoe14",
+   "anchor": [
+    5,
+    5
+   ]
+  },
+  {
+   "file": "nova/missile_foe_15.png",
+   "name": "missileFoe15",
+   "anchor": [
+    4,
+    5
+   ]
+  },
+  {
+   "file": "nova/power_gun.png",
+   "name": "powerGun",
+   "anchor": [
+    7,
+    7
+   ]
+  },
+  {
+   "file": "nova/power_missiles.png",
+   "name": "powerMissiles",
+   "anchor": [
+    7,
+    7
+   ]
+  },
+  {
+   "file": "nova/power_shield.png",
+   "name": "powerShield",
+   "anchor": [
+    7,
+    7
+   ]
+  },
+  {
+   "file": "nova/power_laser.png",
+   "name": "powerLaser",
+   "anchor": [
+    7,
+    7
+   ]
+  },
+  {
+   "file": "nova/boom_0.png",
+   "name": "boom0",
+   "anchor": [
+    14,
+    14
+   ]
+  },
+  {
+   "file": "nova/boom_1.png",
+   "name": "boom1",
+   "anchor": [
+    17,
+    17
+   ]
+  },
+  {
+   "file": "nova/boom_2.png",
+   "name": "boom2",
+   "anchor": [
+    20,
+    20
+   ]
+  },
+  {
+   "file": "nova/boom_3.png",
+   "name": "boom3",
+   "anchor": [
+    22,
+    22
+   ]
+  },
+  {
+   "file": "nova/boom_4.png",
+   "name": "boom4",
+   "anchor": [
+    22,
+    22
+   ]
+  },
+  {
+   "file": "nova/boom_5.png",
+   "name": "boom5",
+   "anchor": [
+    22,
+    19
+   ]
+  },
+  {
+   "file": "nova/planet_ringed.png",
+   "name": "planetRinged",
+   "anchor": [
+    62,
+    32
+   ]
+  },
+  {
+   "file": "nova/moon.png",
+   "name": "moon",
+   "anchor": [
+    24,
+    24
+   ]
+  },
+  {
+   "file": "nova/planet_red.png",
+   "name": "planetRed",
+   "anchor": [
+    40,
+    40
+   ]
+  },
+  {
+   "file": "nova/station.png",
+   "name": "station",
+   "anchor": [
+    56,
+    20
+   ]
+  }
  ]
 }

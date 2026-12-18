@@ -13,6 +13,7 @@ import sys
 sys.path.insert(0, os.path.dirname(__file__))
 import chars  # noqa: E402
 import draw  # noqa: E402
+import nova  # noqa: E402
 import scenes  # noqa: E402
 
 try:
@@ -23,6 +24,7 @@ except ImportError:
 if __name__ == "__main__":
     chars.generate()
     scenes.generate()
+    nova.generate()
     if roadtrip:
         roadtrip.generate()
     draw.write_manifest()
