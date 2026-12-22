@@ -1,12 +1,14 @@
 # Game art
 
-Pre-rendered images for **Black Knight**, **Road Trip Rally** and **Nova Strike**. The games draw
+Pre-rendered images for **Black Knight**, **Road Trip Rally**, **Nova Strike**, **Mud Stompers** and **Hungry Games**. The games draw
 these instead of building every character and building out of circles and lines.
 
 ```
 art/blackknight/*.png   fighters, the shipwreck and the city street
 art/roadtrip/*.png      sky panoramas, roadside scenery and cars
 art/nova/*.png          ships, missiles, power-ups, explosions and planets
+art/trucks/*.png        monster trucks in 32 headings and the three dirt tracks
+art/hungry/*.png        tributes, mutts, killer squirrels, arena tiles, trees, the cornucopia and supplies (torch and bandages too)
 art/manifest.json       each image's C name and anchor point
 tools/art/              the scripts that draw and convert the art
 include/art/*.h         generated C headers the games include (don't edit)
@@ -30,6 +32,23 @@ character's feet are, update that image's `anchor` in `art/manifest.json`
 `python3 tools/art/generate.py` redraws all of the original art from code. It
 **overwrites** the PNGs, so don't run it after hand-editing images you want to keep.
 
+## Mud Stompers tracks
+
+The track images and the game's map of where the dirt, walls, bumps, ramps and
+mud are both come from `TRACKS` in `tools/art/trucks.py`, which also writes
+`include/art/TruckTracks.h`. To change a track's shape or features, edit
+`TRACKS` and run `generate.py`; hand-editing a track PNG changes only how it
+looks, not how it drives. The grass isn't in the images: the game paints it.
+
+## Hungry Games arena
+
+The arena map (grass, lakes, sand, rocks, trees and bushes) comes from
+`make_map()` in `tools/art/hungry.py`, which writes `include/art/HungryMap.h`.
+Sand and water tiles have 16 versions each, one for every combination of
+neighbors, so lake shores curve. Tributes' skin is painted in two exact colors,
+`(255,218,172)` and `(222,145,90)`, which the game swaps for each tribute's skin
+tone; shirts use the body marker colors and hair the light marker colors.
+
 ## Rules for images
 
 - **Colors:** the screen shows 256 fixed colors (3 bits red, 3 green, 2 blue).
@@ -48,5 +67,5 @@ character's feet are, update that image's `anchor` in `art/manifest.json`
 
 ## Flash space
 
-All the art takes about 790 KB of the ESP32's flash. The whole program,
-art included, is about 2.1 MB of the 3 MB available.
+All the art takes about 1 MB of the ESP32's flash. The whole program,
+art included, is about 2.5 MB of the 3 MB available.

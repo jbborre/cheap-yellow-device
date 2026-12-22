@@ -1500,5 +1500,865 @@
     20
    ]
   }
+ ],
+ "TruckArt": [
+  {
+   "file": "trucks/truck_00.png",
+   "name": "truck0",
+   "anchor": [
+    13,
+    11
+   ]
+  },
+  {
+   "file": "trucks/truck_01.png",
+   "name": "truck1",
+   "anchor": [
+    14,
+    13
+   ]
+  },
+  {
+   "file": "trucks/truck_02.png",
+   "name": "truck2",
+   "anchor": [
+    15,
+    15
+   ]
+  },
+  {
+   "file": "trucks/truck_03.png",
+   "name": "truck3",
+   "anchor": [
+    16,
+    15
+   ]
+  },
+  {
+   "file": "trucks/truck_04.png",
+   "name": "truck4",
+   "anchor": [
+    16,
+    16
+   ]
+  },
+  {
+   "file": "trucks/truck_05.png",
+   "name": "truck5",
+   "anchor": [
+    15,
+    16
+   ]
+  },
+  {
+   "file": "trucks/truck_06.png",
+   "name": "truck6",
+   "anchor": [
+    15,
+    15
+   ]
+  },
+  {
+   "file": "trucks/truck_07.png",
+   "name": "truck7",
+   "anchor": [
+    13,
+    14
+   ]
+  },
+  {
+   "file": "trucks/truck_08.png",
+   "name": "truck8",
+   "anchor": [
+    11,
+    13
+   ]
+  },
+  {
+   "file": "trucks/truck_09.png",
+   "name": "truck9",
+   "anchor": [
+    13,
+    14
+   ]
+  },
+  {
+   "file": "trucks/truck_10.png",
+   "name": "truck10",
+   "anchor": [
+    15,
+    15
+   ]
+  },
+  {
+   "file": "trucks/truck_11.png",
+   "name": "truck11",
+   "anchor": [
+    15,
+    16
+   ]
+  },
+  {
+   "file": "trucks/truck_12.png",
+   "name": "truck12",
+   "anchor": [
+    16,
+    16
+   ]
+  },
+  {
+   "file": "trucks/truck_13.png",
+   "name": "truck13",
+   "anchor": [
+    16,
+    15
+   ]
+  },
+  {
+   "file": "trucks/truck_14.png",
+   "name": "truck14",
+   "anchor": [
+    15,
+    15
+   ]
+  },
+  {
+   "file": "trucks/truck_15.png",
+   "name": "truck15",
+   "anchor": [
+    14,
+    13
+   ]
+  },
+  {
+   "file": "trucks/truck_16.png",
+   "name": "truck16",
+   "anchor": [
+    13,
+    11
+   ]
+  },
+  {
+   "file": "trucks/truck_17.png",
+   "name": "truck17",
+   "anchor": [
+    14,
+    13
+   ]
+  },
+  {
+   "file": "trucks/truck_18.png",
+   "name": "truck18",
+   "anchor": [
+    15,
+    15
+   ]
+  },
+  {
+   "file": "trucks/truck_19.png",
+   "name": "truck19",
+   "anchor": [
+    16,
+    15
+   ]
+  },
+  {
+   "file": "trucks/truck_20.png",
+   "name": "truck20",
+   "anchor": [
+    16,
+    16
+   ]
+  },
+  {
+   "file": "trucks/truck_21.png",
+   "name": "truck21",
+   "anchor": [
+    15,
+    16
+   ]
+  },
+  {
+   "file": "trucks/truck_22.png",
+   "name": "truck22",
+   "anchor": [
+    15,
+    15
+   ]
+  },
+  {
+   "file": "trucks/truck_23.png",
+   "name": "truck23",
+   "anchor": [
+    13,
+    14
+   ]
+  },
+  {
+   "file": "trucks/truck_24.png",
+   "name": "truck24",
+   "anchor": [
+    11,
+    13
+   ]
+  },
+  {
+   "file": "trucks/truck_25.png",
+   "name": "truck25",
+   "anchor": [
+    13,
+    14
+   ]
+  },
+  {
+   "file": "trucks/truck_26.png",
+   "name": "truck26",
+   "anchor": [
+    15,
+    15
+   ]
+  },
+  {
+   "file": "trucks/truck_27.png",
+   "name": "truck27",
+   "anchor": [
+    15,
+    16
+   ]
+  },
+  {
+   "file": "trucks/truck_28.png",
+   "name": "truck28",
+   "anchor": [
+    16,
+    16
+   ]
+  },
+  {
+   "file": "trucks/truck_29.png",
+   "name": "truck29",
+   "anchor": [
+    16,
+    15
+   ]
+  },
+  {
+   "file": "trucks/truck_30.png",
+   "name": "truck30",
+   "anchor": [
+    15,
+    15
+   ]
+  },
+  {
+   "file": "trucks/truck_31.png",
+   "name": "truck31",
+   "anchor": [
+    14,
+    13
+   ]
+  },
+  {
+   "file": "trucks/track_0.png",
+   "name": "track0",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "trucks/track_1.png",
+   "name": "track1",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "trucks/track_2.png",
+   "name": "track2",
+   "anchor": [
+    0,
+    0
+   ]
+  }
+ ],
+ "HungryArt": [
+  {
+   "file": "hungry/boyDown0.png",
+   "name": "boyDown0",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/boyDown1.png",
+   "name": "boyDown1",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/boyDown2.png",
+   "name": "boyDown2",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/boyUp0.png",
+   "name": "boyUp0",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/boyUp1.png",
+   "name": "boyUp1",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/boyUp2.png",
+   "name": "boyUp2",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/boySide0.png",
+   "name": "boySide0",
+   "anchor": [
+    5,
+    22
+   ]
+  },
+  {
+   "file": "hungry/boySide1.png",
+   "name": "boySide1",
+   "anchor": [
+    5,
+    22
+   ]
+  },
+  {
+   "file": "hungry/boySide2.png",
+   "name": "boySide2",
+   "anchor": [
+    5,
+    22
+   ]
+  },
+  {
+   "file": "hungry/girlDown0.png",
+   "name": "girlDown0",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/girlDown1.png",
+   "name": "girlDown1",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/girlDown2.png",
+   "name": "girlDown2",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/girlUp0.png",
+   "name": "girlUp0",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/girlUp1.png",
+   "name": "girlUp1",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/girlUp2.png",
+   "name": "girlUp2",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/girlSide0.png",
+   "name": "girlSide0",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/girlSide1.png",
+   "name": "girlSide1",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/girlSide2.png",
+   "name": "girlSide2",
+   "anchor": [
+    8,
+    22
+   ]
+  },
+  {
+   "file": "hungry/mutt0.png",
+   "name": "mutt0",
+   "anchor": [
+    12,
+    16
+   ]
+  },
+  {
+   "file": "hungry/mutt1.png",
+   "name": "mutt1",
+   "anchor": [
+    12,
+    16
+   ]
+  },
+  {
+   "file": "hungry/squirrel0.png",
+   "name": "squirrel0",
+   "anchor": [
+    7,
+    12
+   ]
+  },
+  {
+   "file": "hungry/squirrel1.png",
+   "name": "squirrel1",
+   "anchor": [
+    7,
+    12
+   ]
+  },
+  {
+   "file": "hungry/grass0.png",
+   "name": "grass0",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/grass1.png",
+   "name": "grass1",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand00.png",
+   "name": "sand0",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand01.png",
+   "name": "sand1",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand02.png",
+   "name": "sand2",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand03.png",
+   "name": "sand3",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand04.png",
+   "name": "sand4",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand05.png",
+   "name": "sand5",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand06.png",
+   "name": "sand6",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand07.png",
+   "name": "sand7",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand08.png",
+   "name": "sand8",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand09.png",
+   "name": "sand9",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand10.png",
+   "name": "sand10",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand11.png",
+   "name": "sand11",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand12.png",
+   "name": "sand12",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand13.png",
+   "name": "sand13",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand14.png",
+   "name": "sand14",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/sand15.png",
+   "name": "sand15",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water00.png",
+   "name": "water0",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water01.png",
+   "name": "water1",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water02.png",
+   "name": "water2",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water03.png",
+   "name": "water3",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water04.png",
+   "name": "water4",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water05.png",
+   "name": "water5",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water06.png",
+   "name": "water6",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water07.png",
+   "name": "water7",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water08.png",
+   "name": "water8",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water09.png",
+   "name": "water9",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water10.png",
+   "name": "water10",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water11.png",
+   "name": "water11",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water12.png",
+   "name": "water12",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water13.png",
+   "name": "water13",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water14.png",
+   "name": "water14",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/water15.png",
+   "name": "water15",
+   "anchor": [
+    0,
+    0
+   ]
+  },
+  {
+   "file": "hungry/tree0.png",
+   "name": "tree0",
+   "anchor": [
+    16,
+    39
+   ]
+  },
+  {
+   "file": "hungry/tree1.png",
+   "name": "tree1",
+   "anchor": [
+    16,
+    39
+   ]
+  },
+  {
+   "file": "hungry/tree2.png",
+   "name": "tree2",
+   "anchor": [
+    16,
+    39
+   ]
+  },
+  {
+   "file": "hungry/rock.png",
+   "name": "rock",
+   "anchor": [
+    10,
+    13
+   ]
+  },
+  {
+   "file": "hungry/bush.png",
+   "name": "bush",
+   "anchor": [
+    11,
+    15
+   ]
+  },
+  {
+   "file": "hungry/cornucopia.png",
+   "name": "cornucopia",
+   "anchor": [
+    31,
+    35
+   ]
+  },
+  {
+   "file": "hungry/platform.png",
+   "name": "platform",
+   "anchor": [
+    11,
+    6
+   ]
+  },
+  {
+   "file": "hungry/item_sword.png",
+   "name": "itemSword",
+   "anchor": [
+    9,
+    4
+   ]
+  },
+  {
+   "file": "hungry/item_bow.png",
+   "name": "itemBow",
+   "anchor": [
+    1,
+    9
+   ]
+  },
+  {
+   "file": "hungry/item_trident.png",
+   "name": "itemTrident",
+   "anchor": [
+    11,
+    5
+   ]
+  },
+  {
+   "file": "hungry/item_food.png",
+   "name": "itemFood",
+   "anchor": [
+    7,
+    5
+   ]
+  },
+  {
+   "file": "hungry/item_water.png",
+   "name": "itemWater",
+   "anchor": [
+    5,
+    8
+   ]
+  },
+  {
+   "file": "hungry/item_apple.png",
+   "name": "itemApple",
+   "anchor": [
+    6,
+    7
+   ]
+  },
+  {
+   "file": "hungry/item_torch.png",
+   "name": "itemTorch",
+   "anchor": [
+    3,
+    9
+   ]
+  },
+  {
+   "file": "hungry/item_bandage.png",
+   "name": "itemBandage",
+   "anchor": [
+    7,
+    5
+   ]
+  },
+  {
+   "file": "hungry/parachute.png",
+   "name": "parachute",
+   "anchor": [
+    12,
+    28
+   ]
+  }
  ]
 }

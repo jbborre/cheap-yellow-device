@@ -2,6 +2,7 @@
 #include <Preferences.h>
 #include "GameAudio.h"
 #include "GameGfx.h"
+#include "NetLink.h"
 
 // Make 24: the classic arithmetic puzzle. Four numbers; use each one exactly
 // once with + - x / to make 24. Tap a number, an operator, then another
@@ -14,11 +15,17 @@
 // PRACTICE counts a streak (HINT shows a first step, SKIP shows an answer);
 // RUSH counts how many you solve in two minutes.
 //
+// VS NEARBY races another console over ESP-NOW: both get the same numbers,
+// the first to make 24 scores, and the first to 5 points wins. The host picks
+// the level, deals, and referees who was first. A puzzle is skipped only when
+// both players tap SKIP. Messages: 'D' deal, 'W' guest solved, 'R' round
+// result, 'S' skip vote, 'P' cards left.
+//
 // Buttons: P0/P1 move between cards and operators, P2 picks, P3 undoes.
 namespace Make24 {
 using GameGfx::rgb;
 
-enum Stage { MENU, PLAY, SOLVED, REVEAL, RUSH_OVER };
+enum Stage { MENU, PLAY, SOLVED, REVEAL, RUSH_OVER, LOBBY, ROUND_OVER, MATCH_OVER };
 enum Mode { PRACTICE, RUSH };
 enum Op : int8_t { NO_OP = -1, ADD, SUB, MUL, DIV };
 const char *const levelNames[3] = {"EASY", "MEDIUM", "HARD"};
@@ -128,13 +135,24 @@ bool newRecord = false;
 
 const TouchButton backButton = {8, 4, 60, 25};
 const TouchButton levelButtons[3] = {{20, 74, 88, 34}, {116, 74, 88, 34}, {212, 74, 88, 34}};
-const TouchButton practiceButton = {20, 142, 136, 40};
-const TouchButton rushButton = {164, 142, 136, 40};
+const TouchButton practiceButton = {12, 142, 94, 40};
+const TouchButton rushButton = {113, 142, 94, 40};
+const TouchButton versusButton = {214, 142, 94, 40};
 const TouchButton cardButtons[4] = {{8, 36, 70, 82}, {86, 36, 70, 82}, {164, 36, 70, 82}, {242, 36, 70, 82}};
 const TouchButton opButtons[4] = {{20, 126, 62, 42}, {94, 126, 62, 42}, {168, 126, 62, 42}, {242, 126, 62, 42}};
 const TouchButton undoButton = {8, 198, 70, 36}, resetButton = {86, 198, 70, 36};
 const TouchButton hintButton = {164, 198, 70, 36}, skipButton = {242, 198, 70, 36};
 const TouchButton againButton = {40, 172, 112, 38}, menuButton = {168, 172, 112, 38};
+
+// Versus. scores[0] is the host's, scores[1] the guest's. roundWinner is 0
+// (host), 1 (guest) or 2 (skipped).
+constexpr int matchPoints = 5;
+bool versus = false, roundOpen = false, mySkip = false, theirSkip = false, checking = false;
+int roundNumber = 0, scores[2] = {0, 0}, theirCards = 4, sentCards = -1, roundWinner = -1;
+uint32_t roundOverAt = 0;
+int me() { return NetLink::isHost ? 0 : 1; }
+int them() { return 1 - me(); }
+bool matchOver() { return scores[0] >= matchPoints || scores[1] >= matchPoints; }
 
 void loadBest() {
   Preferences prefs;
@@ -267,6 +285,7 @@ void drawMenu() {
   gameFrame.drawCentreString(line, 160, 118, 2);
   button(practiceButton, "PRACTICE", rgb(0,109,170));
   button(rushButton, "2-MIN RUSH", rgb(146,36,170));
+  button(versusButton, "VS NEARBY", rgb(0,146,109));
   gameFrame.setTextColor(rgb(146,182,219));
   gameFrame.drawCentreString("TAP A NUMBER, AN OPERATOR, THEN ANOTHER NUMBER", 160, 200, 1);
   gameFrame.drawCentreString("P0/P1 MOVE  P2 PICK  P3 UNDO", 160, 214, 1);
@@ -280,7 +299,13 @@ void drawPlay(uint32_t now) {
   gameFrame.setTextColor(levelColors[level]);
   gameFrame.drawString(levelNames[level], 76, 4, 2);
   gameFrame.setTextColor(TFT_WHITE);
-  if (mode == RUSH) {
+  if (versus) {
+    snprintf(text, sizeof(text), "ROUND %d", roundNumber);
+    gameFrame.drawString(text, 140, 4, 2);
+    snprintf(text, sizeof(text), "YOU %d - %d THEM", scores[me()], scores[them()]);
+    gameFrame.setTextColor(COLOR_GOLD);
+    gameFrame.drawRightString(text, 312, 4, 2);
+  } else if (mode == RUSH) {
     const uint32_t left = stage == RUSH_OVER ? 0 : rushTime - min(rushTime, now - rushStart);
     snprintf(text, sizeof(text), "SOLVED %d", solved);
     gameFrame.drawString(text, 140, 4, 2);
@@ -303,19 +328,72 @@ void drawPlay(uint32_t now) {
   // A line of advice or news under the operators.
   const char *line = now < messageUntil ? message
                    : pickA < 0 ? "TAP A NUMBER" : pickOp == NO_OP ? "NOW AN OPERATOR" : "NOW ANOTHER NUMBER";
-  if (stage == REVEAL) { snprintf(text, sizeof(text), "ONE WAY: %s", answer); line = text; }
+  if (versus && now >= messageUntil && stage == PLAY) {
+    if (!roundOpen) line = "GETTING THE NUMBERS...";
+    else if (mySkip) line = "SKIP? WAITING FOR THEM TO AGREE";
+    else if (theirSkip) line = "THEY WANT TO SKIP - TAP SKIP TO AGREE";
+  }
+  if (stage == REVEAL) { snprintf(text, sizeof(text), versus ? "SKIPPED. ONE WAY: %s" : "ONE WAY: %s", answer); line = text; }
   gameFrame.setTextColor(stage == REVEAL ? rgb(0,219,255) : now < messageUntil ? COLOR_GOLD : rgb(146,182,219));
   gameFrame.drawCentreString(line, 160, 177, 2);
   button(undoButton, "UNDO", rgb(73,73,109));
   button(resetButton, "RESET", rgb(73,73,109));
-  button(hintButton, "HINT", rgb(0,109,146));
-  button(skipButton, stage == REVEAL ? "NEXT" : "SKIP", stage == REVEAL ? rgb(0,146,73) : rgb(109,36,109));
+  if (versus) {
+    // No hints against a friend: this spot shows how many cards they have left.
+    const TouchButton &b = hintButton;
+    gameFrame.fillRoundRect(b.x, b.y, b.w, b.h, 9, rgb(18,18,54));
+    gameFrame.drawRoundRect(b.x, b.y, b.w, b.h, 9, rgb(73,73,109));
+    gameFrame.setTextColor(rgb(182,182,219));
+    gameFrame.drawCentreString("THEM", b.x + b.w / 2, b.y + 3, 1);
+    for (int i = 0; i < 4; ++i)
+      gameFrame.fillRoundRect(b.x + 9 + i * 14, b.y + 15, 10, 14, 2, i < theirCards ? TFT_WHITE : rgb(36,36,73));
+    button(skipButton, stage == REVEAL ? "WAIT" : "SKIP", mySkip ? COLOR_GOLD : rgb(109,36,109));
+  } else {
+    button(hintButton, "HINT", rgb(0,109,146));
+    button(skipButton, stage == REVEAL ? "NEXT" : "SKIP", stage == REVEAL ? rgb(0,146,73) : rgb(109,36,109));
+  }
   if (stage == SOLVED) {
     GameGfx::glow(160, 100, 60, COLOR_GOLD);
     gameFrame.setFreeFont(FSSB24);
     freeCentered("24!", 162, 82, TFT_BLACK);
     freeCentered("24!", 160, 80, rgb(255,73,0));
     gameFrame.setFreeFont(NULL);
+    if (checking) {
+      gameFrame.setTextColor(TFT_WHITE);
+      gameFrame.drawCentreString("WERE YOU FIRST?", 160, 112, 2);
+    }
+  }
+  if (stage == ROUND_OVER) {
+    const bool mine = roundWinner == me();
+    if (mine) GameGfx::glow(160, 76, 60, COLOR_GOLD);
+    GameGfx::darkenRect(0, 122, 320, 118);
+    gameFrame.fillRoundRect(24, 126, 272, 74, 12, rgb(0,18,54));
+    gameFrame.drawRoundRect(24, 126, 272, 74, 12, mine ? COLOR_GOLD : rgb(255,73,73));
+    gameFrame.setFreeFont(FSSB18);
+    freeCentered(mine ? "YOU GOT IT!" : "THEY GOT IT!", 160, 132, mine ? COLOR_GOLD : rgb(255,109,109));
+    gameFrame.setFreeFont(NULL);
+    snprintf(text, sizeof(text), "ONE WAY: %s", answer);
+    gameFrame.setTextColor(rgb(0,219,255));
+    gameFrame.drawCentreString(text, 160, 172, 2);
+  }
+  if (stage == MATCH_OVER) {
+    const bool won = scores[me()] > scores[them()];
+    GameGfx::darkenRect(0, 32, 320, 208);
+    gameFrame.fillRoundRect(30, 50, 260, 170, 14, rgb(0,18,54));
+    gameFrame.drawRoundRect(30, 50, 260, 170, 14, won ? COLOR_GOLD : rgb(255,73,73));
+    gameFrame.setFreeFont(FSSB18);
+    freeCentered(won ? "YOU WIN!" : "THEY WIN!", 160, 62, won ? COLOR_GOLD : rgb(255,109,109));
+    gameFrame.setFreeFont(NULL);
+    snprintf(text, sizeof(text), "%d - %d", scores[me()], scores[them()]);
+    gameFrame.setTextColor(TFT_WHITE);
+    gameFrame.drawCentreString(text, 160, 104, 4);
+    if (NetLink::isHost) button(againButton, "REMATCH", rgb(0,146,73));
+    else {
+      gameFrame.setTextColor(rgb(182,182,219));
+      gameFrame.drawCentreString("REMATCH?", 96, 174, 2);
+      gameFrame.drawCentreString("THE HOST DECIDES", 96, 190, 1);
+    }
+    button(menuButton, "LEAVE", rgb(109,36,146));
   }
   if (stage == RUSH_OVER) {
     GameGfx::darkenRect(0, 32, 320, 208);
@@ -338,8 +416,10 @@ void drawPlay(uint32_t now) {
 
 void render(uint32_t now = millis()) {
   lastFrame = now;
-  if (stage == MENU) drawMenu();
+  if (stage == LOBBY) { NetLink::drawLobby("MAKE 24", now); UiNavigation::draw(); }
+  else if (stage == MENU) drawMenu();
   else drawPlay(now);
+  if (versus && NetLink::lost() && stage != LOBBY) { NetLink::drawLost(); UiNavigation::draw(); }
   gameFrame.pushSprite(0, 0);
 }
 
@@ -377,7 +457,10 @@ void reset() {
   GameAudio::play(GameAudio::Click);
 }
 
+void solvedVersus(uint32_t now);
+
 void win(uint32_t now) {
+  if (versus) { solvedVersus(now); return; }
   ++solved;
   ++streak;
   if (mode == PRACTICE && streak > bestStreak[level]) { bestStreak[level] = streak; saveBest(); }
@@ -454,36 +537,188 @@ void endRush(uint32_t now) {
   GameAudio::play(GameAudio::Win);
 }
 
+// ---- Versus -------------------------------------------------------------------------------
+void sendDeal() {
+  uint8_t m[9] = {'D', (uint8_t)roundNumber, (uint8_t)level, 0, 0, 0, 0, (uint8_t)scores[0], (uint8_t)scores[1]};
+  for (int i = 0; i < 4; ++i) m[3 + i] = (uint8_t)startCards[i].n;
+  NetLink::send(m, sizeof(m));
+}
+void resetRound() {
+  roundOpen = true;
+  mySkip = theirSkip = checking = false;
+  theirCards = 4;
+  sentCards = roundWinner = -1;
+  messageUntil = 0;
+}
+// Host: the next puzzle, for both consoles.
+void nextRound() {
+  ++roundNumber;
+  deal();
+  resetRound();
+  sendDeal();
+  GameAudio::play(GameAudio::Start);
+}
+// Guest: the host's puzzle.
+void takeDeal(const uint8_t *d, uint32_t now) {
+  roundNumber = d[1];
+  level = d[2] % 3;
+  for (int i = 0; i < 4; ++i) { cards[i] = startCards[i] = q(d[3 + i]); present[i] = true; }
+  strcpy(answer, solve(cards, 4).answer);
+  scores[0] = d[7]; scores[1] = d[8];
+  historyCount = 0;
+  pickA = hintB = -1;
+  pickOp = NO_OP;
+  resetRound();
+  stage = PLAY;
+  stageAt = now;
+  GameAudio::play(GameAudio::Start);
+}
+void endRound(int winner, uint32_t now) {
+  roundWinner = winner;
+  roundOpen = checking = false;
+  roundOverAt = now;
+  stage = winner == 2 ? REVEAL : ROUND_OVER;
+  GameAudio::play(winner == 2 ? GameAudio::Click : winner == me() ? GameAudio::Win : GameAudio::Lose);
+}
+// Host: settles the roundNumber and tells the guest.
+void settle(int winner, uint32_t now) {
+  if (!roundOpen) return;
+  if (winner < 2) ++scores[winner];
+  const uint8_t m[5] = {'R', (uint8_t)roundNumber, (uint8_t)winner, (uint8_t)scores[0], (uint8_t)scores[1]};
+  NetLink::send(m, sizeof(m));
+  endRound(winner, now);
+}
+// This console made 24: the host scores it, the guest asks the host.
+void solvedVersus(uint32_t now) {
+  if (NetLink::isHost) { settle(0, now); return; }
+  const uint8_t m[2] = {'W', (uint8_t)roundNumber};
+  NetLink::send(m, sizeof(m));
+  checking = true;
+  stage = SOLVED;
+  stageAt = now;
+  GameAudio::play(GameAudio::Happy);
+}
+void voteSkip(uint32_t now) {
+  mySkip = !mySkip;
+  const uint8_t m[3] = {'S', (uint8_t)roundNumber, (uint8_t)mySkip};
+  NetLink::send(m, sizeof(m));
+  GameAudio::play(GameAudio::Click);
+  if (NetLink::isHost && mySkip && theirSkip) settle(2, now);
+}
+void startVersus(uint32_t now) {
+  versus = true;
+  mode = PRACTICE;
+  scores[0] = scores[1] = roundNumber = 0;
+  if (NetLink::isHost) { nextRound(); return; }
+  for (bool &p : present) p = false;
+  roundOpen = false;
+  stage = PLAY;
+}
+void leaveVersus() {
+  NetLink::close();
+  versus = roundOpen = false;
+  stage = MENU;
+}
+
+void pollVersus(uint32_t now) {
+  NetLink::poll(now);
+  NetLink::Message m;
+  while (NetLink::receive(m)) {
+    if (!m.reliable || !m.len) continue;
+    const uint8_t *d = m.data;
+    const bool thisRound = m.len >= 2 && d[1] == (uint8_t)roundNumber;
+    if (d[0] == 'D' && !NetLink::isHost && m.len >= 9) takeDeal(d, now);
+    else if (d[0] == 'W' && NetLink::isHost && thisRound) settle(1, now);
+    else if (d[0] == 'R' && !NetLink::isHost && thisRound && m.len >= 5) { scores[0] = d[3]; scores[1] = d[4]; endRound(d[2], now); }
+    else if (d[0] == 'S' && thisRound && m.len >= 3) {
+      theirSkip = d[2];
+      if (NetLink::isHost && mySkip && theirSkip) settle(2, now);
+    } else if (d[0] == 'P' && thisRound && m.len >= 3) theirCards = d[2];
+    lastFrame = 0;  // Show it now.
+  }
+  // Tell the other console how many cards are left.
+  if (stage == PLAY && roundOpen && cardsLeft() != sentCards) {
+    sentCards = cardsLeft();
+    const uint8_t p[3] = {'P', (uint8_t)roundNumber, (uint8_t)sentCards};
+    NetLink::send(p, sizeof(p));
+  }
+  // After a roundNumber: the next one, or the end of the match.
+  if ((stage == ROUND_OVER && now - roundOverAt > 2500) || (stage == REVEAL && now - roundOverAt > 4000)) {
+    if (matchOver()) {
+      stage = MATCH_OVER;
+      GameAudio::play(scores[me()] > scores[them()] ? GameAudio::Win : GameAudio::Lose);
+    } else if (NetLink::isHost) nextRound();
+    lastFrame = 0;
+  }
+}
+
 // ---- Input --------------------------------------------------------------------------------
 int navItems(const TouchButton **items) {
   int n = 0;
+  if (stage == LOBBY) return NetLink::navItems(items);
+  if (versus && NetLink::lost()) { items[0] = &NetLink::okButton; return 1; }
   if (stage == MENU) {
     for (int i = 0; i < 3; ++i) items[n++] = &levelButtons[i];
-    items[n++] = &practiceButton; items[n++] = &rushButton;
+    items[n++] = &practiceButton; items[n++] = &rushButton; items[n++] = &versusButton;
   } else if (stage == RUSH_OVER) { items[n++] = &againButton; items[n++] = &menuButton; }
-  else if (stage == PLAY || stage == REVEAL) {
+  else if (stage == MATCH_OVER) { if (NetLink::isHost) items[n++] = &againButton; items[n++] = &menuButton; }
+  else if (stage == PLAY || (stage == REVEAL && !versus)) {
     if (stage == PLAY) {
       for (int i = 0; i < 4; ++i) if (present[i]) items[n++] = &cardButtons[i];
       for (int i = 0; i < 4; ++i) items[n++] = &opButtons[i];
-      items[n++] = &undoButton; items[n++] = &resetButton; items[n++] = &hintButton;
+      items[n++] = &undoButton; items[n++] = &resetButton;
+      if (!versus) items[n++] = &hintButton;
     }
     items[n++] = &skipButton;
   }
   return n;
 }
 const TouchButton *navBack() {
+  if (stage == LOBBY) return NetLink::back();
+  if (versus && NetLink::lost()) return &NetLink::okButton;
+  if (stage == MATCH_OVER) return &menuButton;
   if (stage == MENU) return &backButton;
   if (stage == RUSH_OVER) return &menuButton;
   if (stage == PLAY) return &undoButton;
   return nullptr;
 }
-int navContext() { return (int)stage * 3 + (stage == PLAY ? 4 - cardsLeft() : 0) % 3; }
+int navContext() {
+  if (stage == LOBBY) return 7 + NetLink::navContext() % 4;
+  if (versus && NetLink::lost()) return 13;
+  switch (stage) {
+    case MENU: return 0;
+    case PLAY: return 1 + (4 - cardsLeft()) % 3;
+    case SOLVED: return 4;
+    case REVEAL: return 5;
+    case RUSH_OVER: return 6;
+    case ROUND_OVER: return 11;
+    default: return 12;
+  }
+}
 
 void pause(uint32_t pausedFor) { rushStart += pausedFor; stageAt += pausedFor; messageUntil += pausedFor; }
 
 void update(uint32_t now, bool tapped, uint16_t x, uint16_t y) {
-  if (tapped && backButton.contains(x, y) && stage != RUSH_OVER) {
+  if (stage == LOBBY) {
+    switch (NetLink::lobbyUpdate(now, tapped, x, y)) {
+      case NetLink::CANCELLED: stage = MENU; break;
+      case NetLink::JOINED: startVersus(now); break;
+      default: break;
+    }
+    if (tapped || now - lastFrame >= 100) render(now);
+    return;
+  }
+  if (versus) {
+    pollVersus(now);
+    if (NetLink::lost()) {
+      if (tapped && NetLink::okButton.contains(x, y)) { leaveVersus(); GameAudio::play(GameAudio::Click); render(now); return; }
+      if (now - lastFrame >= 200) render(now);
+      return;
+    }
+  }
+  if (tapped && backButton.contains(x, y) && stage != RUSH_OVER && stage != MATCH_OVER) {
     if (stage == MENU) { drawGameList(); return; }
+    if (versus) leaveVersus();
     stage = MENU;
     GameAudio::play(GameAudio::Click);
     render(now);
@@ -496,6 +731,7 @@ void update(uint32_t now, bool tapped, uint16_t x, uint16_t y) {
       for (int i = 0; i < 3; ++i) if (levelButtons[i].contains(x, y)) { level = i; GameAudio::play(GameAudio::Click); }
       if (practiceButton.contains(x, y)) startGame(PRACTICE, now);
       else if (rushButton.contains(x, y)) startGame(RUSH, now);
+      else if (versusButton.contains(x, y)) { NetLink::begin("M24"); stage = LOBBY; GameAudio::play(GameAudio::Click); }
       break;
     case PLAY:
       if (!tapped) break;
@@ -503,19 +739,26 @@ void update(uint32_t now, bool tapped, uint16_t x, uint16_t y) {
       for (int i = 0; i < 4; ++i) if (opButtons[i].contains(x, y)) tapOp(i);
       if (undoButton.contains(x, y)) undo(now);
       else if (resetButton.contains(x, y)) reset();
-      else if (hintButton.contains(x, y)) hint(now);
-      else if (skipButton.contains(x, y)) skip(now);
+      else if (hintButton.contains(x, y) && !versus) hint(now);
+      else if (skipButton.contains(x, y)) { if (!versus) skip(now); else if (roundOpen) voteSkip(now); }
       break;
     case SOLVED:
-      if (now - stageAt > 1300) deal();  // A moment to enjoy it, then the next one.
+      if (!versus && now - stageAt > 1300) deal();  // A moment to enjoy it, then the next one.
       break;
     case REVEAL:
-      if (tapped && skipButton.contains(x, y)) { deal(); GameAudio::play(GameAudio::Click); }
+      if (!versus && tapped && skipButton.contains(x, y)) { deal(); GameAudio::play(GameAudio::Click); }
       break;
     case RUSH_OVER:
       if (!tapped) break;
       if (againButton.contains(x, y)) startGame(RUSH, now);
       else if (menuButton.contains(x, y)) { stage = MENU; GameAudio::play(GameAudio::Click); }
+      break;
+    case MATCH_OVER:
+      if (!tapped) break;
+      if (againButton.contains(x, y) && NetLink::isHost) { scores[0] = scores[1] = roundNumber = 0; nextRound(); }
+      else if (menuButton.contains(x, y)) { leaveVersus(); GameAudio::play(GameAudio::Click); }
+      break;
+    default:
       break;
   }
   if (tapped || now - lastFrame >= (stage == MENU ? 500u : 100u)) render(now);

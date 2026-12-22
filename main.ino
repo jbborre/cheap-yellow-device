@@ -69,7 +69,7 @@ struct TouchButton {
 #include "include/UiNavigation.h"
 
 enum GameState { HOME_MENU, GAME_LIST, SAUCER_PLAYING, SAUCER_RESULTS, YODA_PLAYING, CITY_DRIVING, ZOMBIE_CRASH, BLACK_KNIGHT, SETTINGS, ROAD_TRIP, CHESS, CHEESE_CHASE, LANTERN_HOLLOW, TANK_TUMBLE,
-                 SQUISHY_MAKER, MEMORY_MATCH, NOVA_STRIKE, TICK_TOCK, MAKE_24 };
+                 SQUISHY_MAKER, MEMORY_MATCH, NOVA_STRIKE, TICK_TOCK, MAKE_24, BEAT_THE_BEAT, MUD_STOMPERS, HUNGRY_GAMES };
 GameState gameState = HOME_MENU;
 bool touchWasDown = false;
 const TouchButton settingsButton={5,5,36,30};
@@ -376,7 +376,37 @@ void drawHomeMenu() {
 // Small hand-drawn icon for each game card, centered on (x, y).
 void drawGameIcon(int game, int x, int y, uint32_t now) {
   using GameGfx::rgb;
-  if (game==13) {
+  if (game==16) {
+    // The golden cornucopia with a bow and arrow over it.
+    gameFrame.fillTriangle(x-12,y+2,x+6,y-6,x+6,y+10,rgb(219,164,36));
+    gameFrame.fillCircle(x+6,y+2,8,rgb(255,200,73));
+    gameFrame.fillCircle(x+7,y+2,5,rgb(109,54,0));
+    gameFrame.fillCircle(x-12,y+2,2,rgb(219,164,36));
+    gameFrame.fillCircle(x+9,y+4,2,rgb(219,36,36));
+    gameFrame.fillCircle(x+5,y+5,2,rgb(73,182,36));
+    gameFrame.drawLine(x-12,y-12,x+12,y-12,rgb(230,230,230));
+    for (int i=-1;i<=1;++i) gameFrame.drawLine(x+12,y-12,x+8,y-12+i*3,rgb(230,230,230));
+    gameFrame.drawLine(x-12,y-14,x-8,y-12,rgb(219,36,36));
+    gameFrame.drawLine(x-12,y-10,x-8,y-12,rgb(219,36,36));
+    return;
+  }
+  if (game==15) {
+    // A monster truck from the side: a red body on two huge wheels.
+    gameFrame.fillRoundRect(x-11,y-8,22,8,2,rgb(219,0,0));
+    gameFrame.fillRect(x-3,y-13,9,6,rgb(219,0,0));
+    gameFrame.fillRect(x-1,y-12,5,4,rgb(146,219,255));
+    for (int side=-1;side<=1;side+=2) {
+      gameFrame.fillCircle(x+side*7,y+5,6,rgb(36,36,36));
+      gameFrame.fillCircle(x+side*7,y+5,2,rgb(182,182,182));
+    }
+  } else if (game==14) {
+    // The console's four buttons under a falling note.
+    const uint16_t caps[4]={rgb(0,219,73),rgb(255,219,0),rgb(255,36,36),rgb(73,73,73)};
+    for (int i=0;i<4;++i) gameFrame.fillCircle(x-12+i*8,y+7,3,caps[i]);
+    gameFrame.fillCircle(x-4,y-6,4,rgb(255,219,0));
+    gameFrame.drawFastVLine(x+6,y-11,10,TFT_WHITE);
+    gameFrame.fillCircle(x+4,y-2,2,TFT_WHITE);
+  } else if (game==13) {
     // A card with 24 on it.
     gameFrame.fillRoundRect(x-9,y-12,19,24,3,TFT_WHITE);
     gameFrame.drawRoundRect(x-9,y-12,19,24,3,rgb(0,182,255));
@@ -530,6 +560,9 @@ const GameEntry gameEntries[] = {
   {11,"NOVA STRIKE",GameGfx::rgb(73,109,255)},
   {12,"TICK TOCK TALK",GameGfx::rgb(255,182,0)},
   {13,"MAKE 24",GameGfx::rgb(0,182,255)},
+  {14,"BEAT THE BEAT",GameGfx::rgb(255,0,182)},
+  {15,"MUD STOMPERS",GameGfx::rgb(182,109,36)},
+  {16,"HUNGRY GAMES",GameGfx::rgb(255,146,36)},
 #if !EVIE_HOME
   {9,"SQUISHY MAKER",GameGfx::rgb(255,73,182)},
   {10,"MEMORY MATCH",GameGfx::rgb(255,109,146)},
@@ -679,6 +712,9 @@ void touchCalibrate() {
 #include "include/NovaStrike.h"
 #include "include/TickTockTalk.h"
 #include "include/Make24.h"
+#include "include/BeatTheBeat.h"
+#include "include/MudStompers.h"
+#include "include/HungryGames.h"
 
 // Starts the game on a list card. Cards are matched by icon number, so each
 // owner's list can be in its own order.
@@ -698,6 +734,9 @@ void launchGame(int index) {
     case 11: beginNovaStrike(); break;
     case 12: beginTickTock(); break;
     case 13: beginMake24(); break;
+    case 14: beginBeatTheBeat(); break;
+    case 15: beginMudStompers(); break;
+    case 16: beginHungryGames(); break;
   }
 }
 
@@ -787,6 +826,15 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
     case SQUISHY_MAKER:
       context+=(int)Squishy::stage*4+Squishy::step;
       count=Squishy::navItems(items); back=&Squishy::exitButton; break;
+    case HUNGRY_GAMES:
+      context+=HungryGames::navContext();
+      count=HungryGames::navItems(items); back=HungryGames::navBack(); break;
+    case MUD_STOMPERS:
+      context+=(int)MudStompers::stage;
+      count=MudStompers::navItems(items); back=MudStompers::navBack(); break;
+    case BEAT_THE_BEAT:
+      context+=(int)BeatTheBeat::stage;
+      count=BeatTheBeat::navItems(items); back=BeatTheBeat::navBack(); break;
     case MAKE_24:
       context+=Make24::navContext();
       count=Make24::navItems(items); back=Make24::navBack(); break;
@@ -868,6 +916,9 @@ void navigateUi(uint8_t pressed, bool &touching, bool &tapped, uint16_t &x, uint
     else if (gameState==NOVA_STRIKE) NovaStrike::render();
     else if (gameState==TICK_TOCK) TickTock::render();
     else if (gameState==MAKE_24) Make24::render();
+    else if (gameState==BEAT_THE_BEAT) BeatTheBeat::render();
+    else if (gameState==MUD_STOMPERS) MudStompers::render();
+    else if (gameState==HUNGRY_GAMES) HungryGames::render();
   }
   const TouchButton *activate=(pressed & 8) ? back : (pressed & 4) ? UiNavigation::target : nullptr;
   if (activate) {
@@ -924,6 +975,9 @@ void sleepFromBootButton() {
   NovaStrike::pause(pausedFor);
   TickTock::pause(pausedFor);
   Make24::pause(pausedFor);
+  BeatTheBeat::pause(pausedFor);
+  MudStompers::pause(pausedFor);
+  HungryGames::pause(pausedFor);
   // A finger left on the screen must not become a new tap on waking.
   touchWasDown = touch.touched();
   if (error != ESP_OK) Serial.printf("Sleep failed: %s\n", esp_err_to_name(error));
@@ -1042,6 +1096,12 @@ void loop() {
     updateBlackKnight(now, tapped, x, y, ExpanderButtons::held, ExpanderButtons::pressed);
   } else if (gameState == SQUISHY_MAKER) {
     Squishy::update(now, tapped, x, y);
+  } else if (gameState == MUD_STOMPERS) {
+    MudStompers::update(now, touching, tapped, x, y, ExpanderButtons::held, ExpanderButtons::pressed);
+  } else if (gameState == HUNGRY_GAMES) {
+    HungryGames::update(now, touching, tapped, x, y, ExpanderButtons::held, ExpanderButtons::pressed);
+  } else if (gameState == BEAT_THE_BEAT) {
+    BeatTheBeat::update(now, touching, tapped, x, y, ExpanderButtons::held);
   } else if (gameState == MAKE_24) {
     Make24::update(now, tapped, x, y);
   } else if (gameState == TICK_TOCK) {
@@ -1066,7 +1126,8 @@ void loop() {
 
   BabyYoda::tick(millis());
   GameAudio::engine(gameState==CITY_DRIVING && !CityDrive::finished && !CityDrive::choosing ? CityDrive::speed
-                    : gameState==ROAD_TRIP && RoadTrip::engineOn() ? RoadTrip::engineSpeed() : 0);
+                    : gameState==ROAD_TRIP && RoadTrip::engineOn() ? RoadTrip::engineSpeed()
+                    : MudStompers::engineOn() ? MudStompers::engineSpeed() : 0);
   GameAudio::update(millis());
   DamageLed::update(millis());
   touchWasDown = actualTouching;
