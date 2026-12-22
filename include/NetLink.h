@@ -34,7 +34,7 @@ enum Event { NO_EVENT, CANCELLED, JOINED };
 constexpr uint8_t nearbyChannel = 1;
 constexpr int headerSize = 6, maxPayload = 200;  // ESP-NOW carries up to 250 bytes.
 constexpr int maxGuests = 3, maxInfo = 8, outboxSize = 8;
-constexpr uint32_t quietLimit = 10000;
+constexpr uint32_t quietLimit = 10000, beaconEvery = 300;
 
 // from: the player who sent it. A guest sees everything as from the host (0),
 // so games that need the original sender put it in the message.
@@ -145,16 +145,22 @@ bool openRadio() {
   if (radioOpen) return true;
   rawHead = rawTail = 0;
   WiFi.persistent(false);
+  // Without a router the radio naps between packets by default, and a console
+  // that is only listening then misses hosts and snapshots. Keep it awake.
+  WiFi.setSleep(false);
   if (!WiFi.mode(WIFI_STA)) { strcpy(note, "RADIO COULDN'T START (LOW MEMORY)"); return false; }
   // Forget any network saved by older firmware, so the radio never wanders
   // off the consoles' shared channel to join it.
   WiFi.setAutoReconnect(false);
   WiFi.disconnect(false, true);
-  esp_wifi_set_channel(nearbyChannel, WIFI_SECOND_CHAN_NONE);
-  if (esp_now_init() != ESP_OK) { WiFi.mode(WIFI_OFF); strcpy(note, "NEARBY COULDN'T START"); return false; }
+  const bool tuned = esp_wifi_set_ps(WIFI_PS_NONE) == ESP_OK &&
+                     esp_wifi_set_channel(nearbyChannel, WIFI_SECOND_CHAN_NONE) == ESP_OK;
+  if (!tuned || esp_now_init() != ESP_OK) { WiFi.mode(WIFI_OFF); strcpy(note, "NEARBY COULDN'T START"); return false; }
   esp_now_register_recv_cb(onNowReceive);
   addNowPeer(broadcastMac);
   radioOpen = true;
+  note[0] = 0;
+  Serial.printf("Nearby radio on, free heap: %u\n", (unsigned)ESP.getFreeHeap());
   return true;
 }
 
@@ -200,9 +206,10 @@ void queueReliable(Peer &p, Kind kind, const void *data, int len, uint32_t now) 
   if (p.outCount == 1) { sendRaw(p.mac, o.bytes, o.len); p.sentAt = now; }
 }
 
+bool inboxFull() { return (inHead + 1) % 8 == inTail; }
 void pushInbox(bool reliable, int from, const uint8_t *data, int len) {
-  int next = (inHead + 1) % 8;
-  if (next == inTail) inTail = (inTail + 1) % 8;  // Full: drop the oldest.
+  if (inboxFull()) return;  // Only fast messages get here; another is on its way.
+  const int next = (inHead + 1) % 8;
   Message &m = inbox[inHead];
   m.reliable = reliable;
   m.from = from;
@@ -318,6 +325,8 @@ void poll(uint32_t now) {
         }
       } else if (kind == K_DATA || kind == K_START) {
         // In order only: a later message waits for the earlier one's resend.
+        // With no room for it, stay quiet so it is sent again.
+        if (kind == K_DATA && seq == (uint16_t)(p->inSeq + 1) && inboxFull()) continue;
         const uint16_t ahead = seq - p->inSeq;  // 1: next; 0 or "negative": already have it.
         if (ahead <= 1 || ahead > 0x8000) sendKind(p->mac, K_ACK, seq);
         if (seq == (uint16_t)(p->inSeq + 1)) { p->inSeq = seq; deliver(*p, kind, payload, size, now); }
@@ -332,7 +341,7 @@ void poll(uint32_t now) {
       }
     }
   }
-  if (state == HOSTING && now - lastBeacon > 1000 && peerCount < maxPlayers - 1) {
+  if (state == HOSTING && now - lastBeacon >= beaconEvery && peerCount < maxPlayers - 1) {
     lastBeacon = now;
     char name[24];
     deviceName(name, sizeof(name));
@@ -412,8 +421,11 @@ void beginGroup(const char *gameTag, int players, const void *info = nullptr, in
 void begin(const char *gameTag) { beginGroup(gameTag, 2); }
 
 void sayBye() {
+  bool said = false;
   for (int i = 0; i < peerCount; ++i)
-    if (peers[i].active) for (int k = 0; k < 3; ++k) sendKind(peers[i].mac, K_BYE);
+    if (peers[i].active) for (int k = 0; k < 3; ++k) { sendKind(peers[i].mac, K_BYE); said = true; }
+  // Packets leave in the background; closing the radio now would lose them.
+  if (said) delay(40);
 }
 
 // Leaves the lobby or the game, telling the other consoles.

@@ -1226,6 +1226,18 @@ void localControl(Tribute &p, const Control &c, float dt) {
   } else if (c.forward) walk(p, cosf(p.heading), sinf(p.heading), dt, 46);
 }
 
+// Beeps each time the countdown reaches a new number.
+void countdownBeep() {
+  const int left = (int)ceilf(countdownLeft);
+  if (left != lastBeep && left > 0) { lastBeep = left; GameAudio::note(left <= 3 ? 660 : 440, 120); }
+}
+void beginPlay(uint32_t now) {
+  stage = PLAY;
+  countdownLeft = 0;
+  GameAudio::note(880, 500);
+  banner("LET THE GAMES BEGIN!", COLOR_GOLD, now);
+}
+
 // One step of the arena, on the console that runs it.
 void step(float dt, const Control &c, uint32_t now) {
   for (Tribute &t : tributes) { t.attackIn -= dt; t.hurtFor -= dt; t.swingFor -= dt; t.calmFor -= dt; t.angryFor -= dt; }
@@ -1239,8 +1251,7 @@ void step(float dt, const Control &c, uint32_t now) {
   }
   if (stage == COUNTDOWN) {
     countdownLeft -= dt;
-    const int left = (int)ceilf(countdownLeft);
-    if (left != lastBeep && left > 0) { lastBeep = left; GameAudio::note(left <= 3 ? 660 : 440, 120); }
+    countdownBeep();
     // Stepping off early sets off the platform.
     for (int k = 0; k < tributeCount; ++k) {
       Tribute &p = tributes[k];
@@ -1250,9 +1261,8 @@ void step(float dt, const Control &c, uint32_t now) {
       fall(k, BY_MINE, now);
     }
     if (countdownLeft <= 0) {
-      stage = PLAY;
-      GameAudio::note(880, 500);
-      banner("LET THE GAMES BEGIN!", COLOR_GOLD, now);
+      beginPlay(now);
+      if (role == HOST) { const uint8_t m = 'B'; NetLink::send(&m, 1); }
     }
     if (endAt && now >= endAt) finishGame(now);
     return;
@@ -1302,10 +1312,10 @@ void step(float dt, const Control &c, uint32_t now) {
 }
 
 // ---- The link ---------------------------------------------------------------------------
-// Messages. Host to everyone: A snapshot (fast), G start, K a tribute fell,
-// H hazard released, S sponsor gift, O results, R play again, Y who's ready,
-// D a player left. Joined console to host: L its look (ready), M where its
-// tribute is (fast), T it attacks.
+// Messages. Host to everyone: A snapshot (fast), G start of the countdown,
+// B the countdown is over, K a tribute fell, H hazard released, S sponsor
+// gift, O results, R play again, Y who's ready, D a player left. Joined console
+// to host: L its look (ready), M where its tribute is (fast), T it attacks.
 uint8_t facingOf(float heading) {
   const float c = cosf(heading), s = sinf(heading);
   if (fabsf(c) > fabsf(s) * 0.9f) return c >= 0 ? 2 : 3;  // Right, left.
@@ -1453,12 +1463,10 @@ void takeSnapshot(const uint8_t *d, int len, uint32_t now) {
     arrows[i] = {(float)(d[n] * 2), (float)(d[n + 1] * 2), cosf(a), sinf(a), 1, -1, true};
     n += 3;
   }
-  // Countdown beeps and the start.
-  countdownLeft = left;
-  const Stage next = (phase & 63) == 0 ? COUNTDOWN : PLAY;
-  if (next == COUNTDOWN && left != lastBeep && left > 0) { lastBeep = left; GameAudio::note(left <= 3 ? 660 : 440, 120); }
-  if (next == PLAY && stage == COUNTDOWN) { GameAudio::note(880, 500); banner("LET THE GAMES BEGIN!", COLOR_GOLD, now); }
-  stage = next;
+  // This console counts down by itself; follow the host if they drift apart.
+  if (stage != COUNTDOWN) return;
+  if (phase & 63) beginPlay(now);
+  else if (fabsf(countdownLeft - (left - 0.5f)) > 1) countdownLeft = left;
 }
 
 void sendMove() {
@@ -1621,6 +1629,7 @@ void pollNet(uint32_t now) {
     switch (d[0]) {  // A joined console; 'L', 'M' and 'T' from the others are passed along, and ignored.
       case 'A': if (inGame) takeSnapshot(d, msg.len, now); break;
       case 'G': if (msg.len >= 1 + tributeCount * 3) startFromHost(d, now); break;
+      case 'B': if (stage == COUNTDOWN) beginPlay(now); break;
       case 'K':
         if (msg.len >= 3 && d[1] < tributeCount) {
           const Tribute &v = tributes[d[1]];
@@ -2692,6 +2701,8 @@ void updateMaker(uint32_t now, bool tapped, uint16_t x, uint16_t y) {
 
 // A joined console between host snapshots: its own tribute walks here.
 void guestStep(float dt, const Control &c, uint32_t now) {
+  // Counts down even if snapshots go missing; the host says when it's over.
+  if (stage == COUNTDOWN) { countdownLeft = max(0.0f, countdownLeft - dt); countdownBeep(); }
   if (me < 0) return;
   Tribute &p = tributes[me];
   p.attackIn -= dt; p.swingFor -= dt; p.hurtFor -= dt; p.calmFor -= dt; p.angryFor -= dt;
