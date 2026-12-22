@@ -7,29 +7,29 @@ Run from the project root:
 To use hand-drawn art instead, edit or replace a PNG in art/ and run only
 png2header.py. Running generate.py again overwrites the PNGs it makes.
 """
+import importlib
 import os
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
-sys.path.insert(0, os.path.dirname(__file__))
-import chars  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import draw  # noqa: E402
-import hungry  # noqa: E402
-import nova  # noqa: E402
-import scenes  # noqa: E402
-import trucks  # noqa: E402
 
-try:
-    import roadtrip  # noqa: E402
-except ImportError:
-    roadtrip = None
+MODULES = ["chars", "scenes", "roadtrip", "nova", "trucks", "hungry"]
+
+
+def run(name):
+    """Draws one module's art in its own process and returns its manifest entries."""
+    draw.manifest.clear()
+    importlib.import_module(name).generate()
+    return dict(draw.manifest)
+
 
 if __name__ == "__main__":
-    chars.generate()
-    scenes.generate()
-    nova.generate()
-    trucks.generate()
-    hungry.generate()
-    if roadtrip:
-        roadtrip.generate()
+    with ProcessPoolExecutor(min(len(MODULES), os.cpu_count() or 1)) as pool:
+        parts = list(pool.map(run, MODULES))
+    for part in parts:
+        for group, entries in part.items():
+            draw.manifest.setdefault(group, []).extend(entries)
     draw.write_manifest()
     print("Art written to art/")

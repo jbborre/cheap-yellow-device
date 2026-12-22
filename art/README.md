@@ -32,6 +32,13 @@ character's feet are, update that image's `anchor` in `art/manifest.json`
 `python3 tools/art/generate.py` redraws all of the original art from code. It
 **overwrites** the PNGs, so don't run it after hand-editing images you want to keep.
 
+Every image is painted with the same few tools in `tools/art/draw.py`, so the
+games look alike: `shade()` rounds a shape and lights it from the top left,
+`relief()` does the same to a pattern that's already painted, `foliage()` grows
+leaves, `fbm()` makes the noise behind clouds, grime and rock, and `ramp()`
+colors it. `tools/art/rgb332.py` picks the display colors and dithers. After
+changing any of these, look over the art of all five games.
+
 ## Mud Stompers tracks
 
 The track images and the game's map of where the dirt, walls, bumps, ramps and
@@ -53,7 +60,8 @@ tone; shirts use the body marker colors and hair the light marker colors.
 
 - **Colors:** the screen shows 256 fixed colors (3 bits red, 3 green, 2 blue).
   Other colors are snapped to the nearest one, so soft gradients band. Flat
-  colors and dithering look best.
+  colors and dithering look best. Scatter dither dots unevenly: a regular
+  checkerboard shimmers when the 4" screen stretches the picture 1.5 times.
 - **Transparency:** pixels less than half opaque are transparent.
 - **Facing:** characters face right. The game mirrors them to face left.
 - **Recolorable parts:** car bodies and neon sign tubes are painted in four

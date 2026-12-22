@@ -4,16 +4,16 @@
    "file": "blackknight/knight_idle.png",
    "name": "knightIdle",
    "anchor": [
-    13,
-    59
+    14,
+    61
    ]
   },
   {
    "file": "blackknight/knight_walk1.png",
    "name": "knightWalk1",
    "anchor": [
-    20,
-    58
+    19,
+    60
    ]
   },
   {
@@ -21,7 +21,7 @@
    "name": "knightWalk2",
    "anchor": [
     17,
-    58
+    60
    ]
   },
   {
@@ -29,7 +29,7 @@
    "name": "knightPunch",
    "anchor": [
     18,
-    58
+    59
    ]
   },
   {
@@ -53,7 +53,7 @@
    "name": "eclipseWalk1",
    "anchor": [
     21,
-    57
+    58
    ]
   },
   {
@@ -92,8 +92,8 @@
    "file": "blackknight/spade_walk1.png",
    "name": "spadeWalk1",
    "anchor": [
-    20,
-    57
+    19,
+    58
    ]
   },
   {
@@ -124,7 +124,7 @@
    "file": "blackknight/pirate_idle.png",
    "name": "pirateIdle",
    "anchor": [
-    11,
+    12,
     59
    ]
   },
@@ -132,8 +132,8 @@
    "file": "blackknight/pirate_walk1.png",
    "name": "pirateWalk1",
    "anchor": [
-    20,
-    57
+    19,
+    58
    ]
   },
   {
@@ -149,7 +149,7 @@
    "name": "pirateWindup",
    "anchor": [
     20,
-    63
+    64
    ]
   },
   {
@@ -164,8 +164,8 @@
    "file": "blackknight/brute_idle.png",
    "name": "bruteIdle",
    "anchor": [
-    14,
-    73
+    13,
+    74
    ]
   },
   {
@@ -196,7 +196,7 @@
    "file": "blackknight/brute_hurt.png",
    "name": "bruteHurt",
    "anchor": [
-    34,
+    35,
     71
    ]
   },
@@ -212,7 +212,7 @@
    "file": "blackknight/captain_walk1.png",
    "name": "captainWalk1",
    "anchor": [
-    30,
+    29,
     102
    ]
   },
@@ -260,8 +260,8 @@
    "file": "blackknight/thug_walk1.png",
    "name": "thugWalk1",
    "anchor": [
-    20,
-    57
+    19,
+    58
    ]
   },
   {
@@ -301,14 +301,14 @@
    "name": "bigThugWalk1",
    "anchor": [
     25,
-    74
+    75
    ]
   },
   {
    "file": "blackknight/bigthug_walk2.png",
    "name": "bigThugWalk2",
    "anchor": [
-    22,
+    21,
     75
    ]
   },
@@ -316,7 +316,7 @@
    "file": "blackknight/bigthug_windup.png",
    "name": "bigThugWindup",
    "anchor": [
-    18,
+    17,
     80
    ]
   },
@@ -325,14 +325,14 @@
    "name": "bigThugHurt",
    "anchor": [
     36,
-    73
+    74
    ]
   },
   {
    "file": "blackknight/brock_idle.png",
    "name": "brockIdle",
    "anchor": [
-    17,
+    16,
     91
    ]
   },
@@ -340,15 +340,15 @@
    "file": "blackknight/brock_walk1.png",
    "name": "brockWalk1",
    "anchor": [
-    30,
-    88
+    29,
+    89
    ]
   },
   {
    "file": "blackknight/brock_walk2.png",
    "name": "brockWalk2",
    "anchor": [
-    26,
+    25,
     89
    ]
   },
@@ -357,14 +357,14 @@
    "name": "brockWindup",
    "anchor": [
     21,
-    95
+    96
    ]
   },
   {
    "file": "blackknight/brock_dash.png",
    "name": "brockDash",
    "anchor": [
-    38,
+    37,
     79
    ]
   },
@@ -372,8 +372,48 @@
    "file": "blackknight/brock_hurt.png",
    "name": "brockHurt",
    "anchor": [
+    43,
+    88
+   ]
+  },
+  {
+   "file": "blackknight/hook_idle.png",
+   "name": "hookIdle",
+   "anchor": [
+    21,
+    82
+   ]
+  },
+  {
+   "file": "blackknight/hook_walk1.png",
+   "name": "hookWalk1",
+   "anchor": [
+    27,
+    80
+   ]
+  },
+  {
+   "file": "blackknight/hook_walk2.png",
+   "name": "hookWalk2",
+   "anchor": [
+    23,
+    81
+   ]
+  },
+  {
+   "file": "blackknight/hook_raise.png",
+   "name": "hookRaise",
+   "anchor": [
+    21,
+    106
+   ]
+  },
+  {
+   "file": "blackknight/hook_hurt.png",
+   "name": "hookHurt",
+   "anchor": [
     42,
-    87
+    79
    ]
   },
   {
@@ -413,15 +453,15 @@
    "name": "shipHole",
    "anchor": [
     33,
-    10
+    11
    ]
   },
   {
    "file": "blackknight/ship_barrel.png",
    "name": "shipBarrel",
    "anchor": [
-    12,
-    29
+    13,
+    31
    ]
   },
   {
@@ -429,23 +469,23 @@
    "name": "shipCannon",
    "anchor": [
     24,
-    22
+    26
    ]
   },
   {
    "file": "blackknight/ship_crate.png",
    "name": "shipCrate",
    "anchor": [
-    14,
-    25
+    15,
+    26
    ]
   },
   {
    "file": "blackknight/ship_wheel.png",
    "name": "shipWheel",
    "anchor": [
-    23,
-    59
+    24,
+    60
    ]
   },
   {
@@ -476,7 +516,7 @@
    "file": "blackknight/city_pothole.png",
    "name": "cityPothole",
    "anchor": [
-    19,
+    22,
     6
    ]
   },
@@ -484,7 +524,7 @@
    "file": "blackknight/city_trashcan.png",
    "name": "cityTrashCan",
    "anchor": [
-    18,
+    19,
     34
    ]
   },
@@ -492,31 +532,31 @@
    "file": "blackknight/city_firebarrel_0.png",
    "name": "cityFireBarrel0",
    "anchor": [
-    11,
-    38
+    12,
+    46
    ]
   },
   {
    "file": "blackknight/city_firebarrel_1.png",
    "name": "cityFireBarrel1",
    "anchor": [
-    11,
-    38
+    12,
+    44
    ]
   },
   {
    "file": "blackknight/city_firebarrel_2.png",
    "name": "cityFireBarrel2",
    "anchor": [
-    11,
-    41
+    12,
+    45
    ]
   },
   {
    "file": "blackknight/city_lamp_on.png",
    "name": "cityLampOn",
    "anchor": [
-    4,
+    5,
     86
    ]
   },
@@ -524,7 +564,7 @@
    "file": "blackknight/city_lamp_off.png",
    "name": "cityLampOff",
    "anchor": [
-    4,
+    5,
     86
    ]
   },
@@ -591,46 +631,6 @@
     3,
     118
    ]
-  },
-  {
-   "file": "blackknight/hook_idle.png",
-   "name": "hookIdle",
-   "anchor": [
-    21,
-    82
-   ]
-  },
-  {
-   "file": "blackknight/hook_walk1.png",
-   "name": "hookWalk1",
-   "anchor": [
-    27,
-    80
-   ]
-  },
-  {
-   "file": "blackknight/hook_walk2.png",
-   "name": "hookWalk2",
-   "anchor": [
-    23,
-    80
-   ]
-  },
-  {
-   "file": "blackknight/hook_raise.png",
-   "name": "hookRaise",
-   "anchor": [
-    21,
-    106
-   ]
-  },
-  {
-   "file": "blackknight/hook_hurt.png",
-   "name": "hookHurt",
-   "anchor": [
-    42,
-    79
-   ]
   }
  ],
  "RoadTripArt": [
@@ -678,8 +678,8 @@
    "file": "roadtrip/prop_palm_big.png",
    "name": "propPalmBig",
    "anchor": [
-    9,
-    115
+    13,
+    117
    ]
   },
   {
@@ -687,7 +687,7 @@
    "name": "propUmbrellaBig",
    "anchor": [
     29,
-    69
+    72
    ]
   },
   {
@@ -702,39 +702,39 @@
    "file": "roadtrip/prop_rock_big.png",
    "name": "propRockBig",
    "anchor": [
-    31,
-    29
+    37,
+    30
    ]
   },
   {
    "file": "roadtrip/prop_pine_big.png",
    "name": "propPineBig",
    "anchor": [
-    41,
-    112
+    36,
+    116
    ]
   },
   {
    "file": "roadtrip/prop_snowman_big.png",
    "name": "propSnowmanBig",
    "anchor": [
-    27,
-    77
+    29,
+    79
    ]
   },
   {
    "file": "roadtrip/prop_barn_big.png",
    "name": "propBarnBig",
    "anchor": [
-    62,
-    102
+    63,
+    111
    ]
   },
   {
    "file": "roadtrip/prop_haybale_big.png",
    "name": "propHaybaleBig",
    "anchor": [
-    15,
+    20,
     31
    ]
   },
@@ -742,32 +742,32 @@
    "file": "roadtrip/prop_streetlight_big.png",
    "name": "propStreetlightBig",
    "anchor": [
-    6,
-    122
+    7,
+    124
    ]
   },
   {
    "file": "roadtrip/prop_diner_big.png",
    "name": "propDinerBig",
    "anchor": [
-    35,
-    91
+    36,
+    93
    ]
   },
   {
    "file": "roadtrip/prop_motel_big.png",
    "name": "propMotelBig",
    "anchor": [
-    35,
-    91
+    36,
+    93
    ]
   },
   {
    "file": "roadtrip/prop_palm_small.png",
    "name": "propPalmSmall",
    "anchor": [
-    3,
-    40
+    5,
+    41
    ]
   },
   {
@@ -775,7 +775,7 @@
    "name": "propUmbrellaSmall",
    "anchor": [
     11,
-    24
+    25
    ]
   },
   {
@@ -790,7 +790,7 @@
    "file": "roadtrip/prop_rock_small.png",
    "name": "propRockSmall",
    "anchor": [
-    11,
+    13,
     11
    ]
   },
@@ -798,16 +798,16 @@
    "file": "roadtrip/prop_pine_small.png",
    "name": "propPineSmall",
    "anchor": [
-    15,
-    38
+    13,
+    40
    ]
   },
   {
    "file": "roadtrip/prop_snowman_small.png",
    "name": "propSnowmanSmall",
    "anchor": [
-    6,
-    27
+    9,
+    28
    ]
   },
   {
@@ -815,14 +815,14 @@
    "name": "propBarnSmall",
    "anchor": [
     22,
-    35
+    38
    ]
   },
   {
    "file": "roadtrip/prop_haybale_small.png",
    "name": "propHaybaleSmall",
    "anchor": [
-    6,
+    7,
     11
    ]
   },
@@ -831,7 +831,7 @@
    "name": "propStreetlightSmall",
    "anchor": [
     3,
-    42
+    43
    ]
   },
   {
@@ -855,7 +855,7 @@
    "name": "carRoadster92",
    "anchor": [
     47,
-    57
+    56
    ]
   },
   {
@@ -863,7 +863,7 @@
    "name": "carRoadster46",
    "anchor": [
     24,
-    29
+    28
    ]
   },
   {
@@ -871,7 +871,7 @@
    "name": "carRoadster22",
    "anchor": [
     12,
-    15
+    14
    ]
   },
   {
@@ -879,7 +879,7 @@
    "name": "carRoadster92L",
    "anchor": [
     49,
-    57
+    56
    ]
   },
   {
@@ -887,7 +887,7 @@
    "name": "carRoadster92R",
    "anchor": [
     47,
-    57
+    56
    ]
   },
   {
@@ -935,7 +935,7 @@
    "name": "carOffroad92",
    "anchor": [
     47,
-    75
+    76
    ]
   },
   {
@@ -959,7 +959,7 @@
    "name": "carOffroad92L",
    "anchor": [
     49,
-    75
+    76
    ]
   },
   {
@@ -967,7 +967,7 @@
    "name": "carOffroad92R",
    "anchor": [
     47,
-    75
+    76
    ]
   },
   {
@@ -1048,16 +1048,16 @@
    "file": "nova/player_level.png",
    "name": "playerLevel",
    "anchor": [
-    15,
-    17
+    16,
+    18
    ]
   },
   {
    "file": "nova/player_bank.png",
    "name": "playerBank",
    "anchor": [
-    8,
-    17
+    9,
+    18
    ]
   },
   {
@@ -1073,7 +1073,7 @@
    "name": "raider",
    "anchor": [
     15,
-    14
+    13
    ]
   },
   {
@@ -1081,7 +1081,7 @@
    "name": "lancer",
    "anchor": [
     22,
-    20
+    21
    ]
   },
   {
@@ -1121,7 +1121,7 @@
    "name": "rockMid",
    "anchor": [
     10,
-    10
+    9
    ]
   },
   {
@@ -1129,15 +1129,15 @@
    "name": "rockSmall",
    "anchor": [
     6,
-    7
+    6
    ]
   },
   {
    "file": "nova/missile_mine_0.png",
    "name": "missileMine0",
    "anchor": [
-    3,
-    5
+    4,
+    6
    ]
   },
   {
@@ -1145,7 +1145,7 @@
    "name": "missileMine1",
    "anchor": [
     5,
-    5
+    6
    ]
   },
   {
@@ -1160,8 +1160,8 @@
    "file": "nova/missile_mine_3.png",
    "name": "missileMine3",
    "anchor": [
-    7,
-    3
+    8,
+    4
    ]
   },
   {
@@ -1169,14 +1169,14 @@
    "name": "missileMine4",
    "anchor": [
     8,
-    3
+    4
    ]
   },
   {
    "file": "nova/missile_mine_5.png",
    "name": "missileMine5",
    "anchor": [
-    7,
+    8,
     5
    ]
   },
@@ -1193,14 +1193,14 @@
    "name": "missileMine7",
    "anchor": [
     5,
-    7
+    8
    ]
   },
   {
    "file": "nova/missile_mine_8.png",
    "name": "missileMine8",
    "anchor": [
-    3,
+    4,
     8
    ]
   },
@@ -1208,8 +1208,8 @@
    "file": "nova/missile_mine_9.png",
    "name": "missileMine9",
    "anchor": [
-    3,
-    7
+    4,
+    8
    ]
   },
   {
@@ -1224,7 +1224,7 @@
    "file": "nova/missile_mine_11.png",
    "name": "missileMine11",
    "anchor": [
-    5,
+    6,
     5
    ]
   },
@@ -1232,16 +1232,16 @@
    "file": "nova/missile_mine_12.png",
    "name": "missileMine12",
    "anchor": [
-    5,
-    3
+    6,
+    4
    ]
   },
   {
    "file": "nova/missile_mine_13.png",
    "name": "missileMine13",
    "anchor": [
-    5,
-    3
+    6,
+    4
    ]
   },
   {
@@ -1257,15 +1257,15 @@
    "name": "missileMine15",
    "anchor": [
     4,
-    5
+    6
    ]
   },
   {
    "file": "nova/missile_foe_0.png",
    "name": "missileFoe0",
    "anchor": [
-    3,
-    5
+    4,
+    6
    ]
   },
   {
@@ -1273,7 +1273,7 @@
    "name": "missileFoe1",
    "anchor": [
     5,
-    5
+    6
    ]
   },
   {
@@ -1288,8 +1288,8 @@
    "file": "nova/missile_foe_3.png",
    "name": "missileFoe3",
    "anchor": [
-    7,
-    3
+    8,
+    4
    ]
   },
   {
@@ -1297,14 +1297,14 @@
    "name": "missileFoe4",
    "anchor": [
     8,
-    3
+    4
    ]
   },
   {
    "file": "nova/missile_foe_5.png",
    "name": "missileFoe5",
    "anchor": [
-    7,
+    8,
     5
    ]
   },
@@ -1321,14 +1321,14 @@
    "name": "missileFoe7",
    "anchor": [
     5,
-    7
+    8
    ]
   },
   {
    "file": "nova/missile_foe_8.png",
    "name": "missileFoe8",
    "anchor": [
-    3,
+    4,
     8
    ]
   },
@@ -1336,8 +1336,8 @@
    "file": "nova/missile_foe_9.png",
    "name": "missileFoe9",
    "anchor": [
-    3,
-    7
+    4,
+    8
    ]
   },
   {
@@ -1352,7 +1352,7 @@
    "file": "nova/missile_foe_11.png",
    "name": "missileFoe11",
    "anchor": [
-    5,
+    6,
     5
    ]
   },
@@ -1360,16 +1360,16 @@
    "file": "nova/missile_foe_12.png",
    "name": "missileFoe12",
    "anchor": [
-    5,
-    3
+    6,
+    4
    ]
   },
   {
    "file": "nova/missile_foe_13.png",
    "name": "missileFoe13",
    "anchor": [
-    5,
-    3
+    6,
+    4
    ]
   },
   {
@@ -1385,39 +1385,39 @@
    "name": "missileFoe15",
    "anchor": [
     4,
-    5
+    6
    ]
   },
   {
    "file": "nova/power_gun.png",
    "name": "powerGun",
    "anchor": [
-    7,
-    7
+    8,
+    8
    ]
   },
   {
    "file": "nova/power_missiles.png",
    "name": "powerMissiles",
    "anchor": [
-    7,
-    7
+    8,
+    8
    ]
   },
   {
    "file": "nova/power_shield.png",
    "name": "powerShield",
    "anchor": [
-    7,
-    7
+    8,
+    8
    ]
   },
   {
    "file": "nova/power_laser.png",
    "name": "powerLaser",
    "anchor": [
-    7,
-    7
+    8,
+    8
    ]
   },
   {
@@ -1425,7 +1425,7 @@
    "name": "boom0",
    "anchor": [
     14,
-    14
+    15
    ]
   },
   {
@@ -1433,38 +1433,38 @@
    "name": "boom1",
    "anchor": [
     17,
-    17
+    18
    ]
   },
   {
    "file": "nova/boom_2.png",
    "name": "boom2",
    "anchor": [
-    20,
-    20
+    19,
+    21
    ]
   },
   {
    "file": "nova/boom_3.png",
    "name": "boom3",
    "anchor": [
-    22,
-    22
+    21,
+    21
    ]
   },
   {
    "file": "nova/boom_4.png",
    "name": "boom4",
    "anchor": [
-    22,
-    22
+    21,
+    21
    ]
   },
   {
    "file": "nova/boom_5.png",
    "name": "boom5",
    "anchor": [
-    22,
+    20,
     19
    ]
   },
@@ -1497,7 +1497,7 @@
    "name": "station",
    "anchor": [
     56,
-    20
+    21
    ]
   }
  ],
@@ -1507,7 +1507,7 @@
    "name": "truck0",
    "anchor": [
     13,
-    11
+    12
    ]
   },
   {
@@ -1531,7 +1531,7 @@
    "name": "truck3",
    "anchor": [
     16,
-    15
+    16
    ]
   },
   {
@@ -1546,7 +1546,7 @@
    "file": "trucks/truck_05.png",
    "name": "truck5",
    "anchor": [
-    15,
+    16,
     16
    ]
   },
@@ -1570,7 +1570,7 @@
    "file": "trucks/truck_08.png",
    "name": "truck8",
    "anchor": [
-    11,
+    12,
     13
    ]
   },
@@ -1594,7 +1594,7 @@
    "file": "trucks/truck_11.png",
    "name": "truck11",
    "anchor": [
-    15,
+    16,
     16
    ]
   },
@@ -1611,7 +1611,7 @@
    "name": "truck13",
    "anchor": [
     16,
-    15
+    16
    ]
   },
   {
@@ -1635,7 +1635,7 @@
    "name": "truck16",
    "anchor": [
     13,
-    11
+    12
    ]
   },
   {
@@ -1659,7 +1659,7 @@
    "name": "truck19",
    "anchor": [
     16,
-    15
+    16
    ]
   },
   {
@@ -1674,7 +1674,7 @@
    "file": "trucks/truck_21.png",
    "name": "truck21",
    "anchor": [
-    15,
+    16,
     16
    ]
   },
@@ -1698,7 +1698,7 @@
    "file": "trucks/truck_24.png",
    "name": "truck24",
    "anchor": [
-    11,
+    12,
     13
    ]
   },
@@ -1722,7 +1722,7 @@
    "file": "trucks/truck_27.png",
    "name": "truck27",
    "anchor": [
-    15,
+    16,
     16
    ]
   },
@@ -1739,7 +1739,7 @@
    "name": "truck29",
    "anchor": [
     16,
-    15
+    16
    ]
   },
   {
@@ -1836,7 +1836,7 @@
    "file": "hungry/boySide0.png",
    "name": "boySide0",
    "anchor": [
-    5,
+    6,
     22
    ]
   },
@@ -1844,7 +1844,7 @@
    "file": "hungry/boySide1.png",
    "name": "boySide1",
    "anchor": [
-    5,
+    6,
     22
    ]
   },
@@ -1852,7 +1852,7 @@
    "file": "hungry/boySide2.png",
    "name": "boySide2",
    "anchor": [
-    5,
+    6,
     22
    ]
   },
@@ -1932,16 +1932,16 @@
    "file": "hungry/mutt0.png",
    "name": "mutt0",
    "anchor": [
-    12,
-    16
+    13,
+    17
    ]
   },
   {
    "file": "hungry/mutt1.png",
    "name": "mutt1",
    "anchor": [
-    12,
-    16
+    13,
+    17
    ]
   },
   {
@@ -1949,7 +1949,7 @@
    "name": "squirrel0",
    "anchor": [
     7,
-    12
+    13
    ]
   },
   {
@@ -1957,7 +1957,7 @@
    "name": "squirrel1",
    "anchor": [
     7,
-    12
+    13
    ]
   },
   {
@@ -2277,7 +2277,7 @@
    "name": "cornucopia",
    "anchor": [
     31,
-    35
+    38
    ]
   },
   {
@@ -2292,31 +2292,31 @@
    "file": "hungry/item_sword.png",
    "name": "itemSword",
    "anchor": [
-    9,
-    4
+    12,
+    5
    ]
   },
   {
    "file": "hungry/item_bow.png",
    "name": "itemBow",
    "anchor": [
-    1,
-    9
+    2,
+    10
    ]
   },
   {
    "file": "hungry/item_trident.png",
    "name": "itemTrident",
    "anchor": [
-    11,
-    5
+    12,
+    6
    ]
   },
   {
    "file": "hungry/item_food.png",
    "name": "itemFood",
    "anchor": [
-    7,
+    8,
     5
    ]
   },
@@ -2325,7 +2325,7 @@
    "name": "itemWater",
    "anchor": [
     5,
-    8
+    9
    ]
   },
   {
@@ -2340,8 +2340,8 @@
    "file": "hungry/item_torch.png",
    "name": "itemTorch",
    "anchor": [
-    3,
-    9
+    4,
+    11
    ]
   },
   {
@@ -2349,15 +2349,15 @@
    "name": "itemBandage",
    "anchor": [
     7,
-    5
+    6
    ]
   },
   {
    "file": "hungry/parachute.png",
    "name": "parachute",
    "anchor": [
-    12,
-    28
+    13,
+    29
    ]
   }
  ]

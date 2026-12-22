@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 import rgb332
-from draw import ART, ROOT, Canvas, darker, lighter, manifest, mix, save
+from draw import ART, LIGHT, ROOT, Canvas, highlight, leafy, manifest, save, shadow
 
 GROUP = "TruckArt"
 W, H = 320, 240
@@ -76,31 +76,53 @@ def truck(k):
     def box(x0, y0, x1, y1):
         return R([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
 
-    body = (140, 140, 140)
-    # Four huge tires with chunky treads.
+    def at(x, y):
+        return (x * ca - y * sa, x * sa + y * ca)
+
+    def dot(x, y, r):
+        return c.circle(*at(x, y), r)
+
+    chrome = dict(hi=(255, 255, 255), lo=(70, 64, 96))
+    # Axles and chassis rails, then four huge tires with chunky treads.
     for fx in (-7, 7):
-        for fy in (-7, 7):
-            tire = box(fx - 4.5, fy - 3, fx + 4.5, fy + 3)
-            c.shade(tire, (40, 40, 44), hi=(85, 85, 92), lo=(15, 15, 18), k=0.8)
-            for t in range(-4, 5, 2):
-                c.paint(box(fx + t - 0.4, fy - 3, fx + t + 0.4, fy + 3), (12, 12, 14))
-    # Chassis rails between the wheels.
-    c.paint(box(-8, -2.5, 8, 2.5), (60, 60, 66))
+        c.shade(box(fx - 0.9, -7, fx + 0.9, 7), (110, 104, 130), k=0.4)
+    c.paint(box(-8, -2.8, 8, 2.8), (50, 44, 62))
+    for fx in (-7, 7):
+        for fy in (-7.2, 7.2):
+            tire = R([(fx - 4.7, fy - 2.3), (fx - 3.9, fy - 3.2), (fx + 3.9, fy - 3.2), (fx + 4.7, fy - 2.3),
+                      (fx + 4.7, fy + 2.3), (fx + 3.9, fy + 3.2), (fx - 3.9, fy + 3.2), (fx - 4.7, fy + 2.3)])
+            c.shade(tire, (73, 70, 86), hi=(176, 172, 200), lo=(38, 34, 76), k=0.9)
+            for t in np.arange(-3.6, 4.4, 1.9):  # Lugs, staggered across the tread.
+                c.tint(tire & (box(fx + t - 0.42, fy - 3.2, fx + t + 0.42, fy - 0.3) | box(fx + t + 0.5, fy + 0.3, fx + t + 1.34, fy + 3.2)), (16, 8, 24), 0.75)
     # Body: bed at the back, cab, hood and bumper. Painted in body grays so the
     # game can recolor each truck.
-    shell = R([(-10.5, -4.6), (8, -4.6), (10.5, -3.6), (10.5, 3.6), (8, 4.6), (-10.5, 4.6)])
-    c.shade(shell, body, hi=(205, 205, 205), lo=(80, 80, 80), k=0.9, body=True)
-    c.paint(R([(-9.5, -3.4), (-3, -3.4), (-3, 3.4), (-9.5, 3.4)]), (84, 84, 84), body=True)  # Bed floor.
-    c.paint(box(-3.6, -4.2, -2.6, 4.2), (210, 210, 220))                                   # Roll bar.
-    c.shade(R([(-2.4, -4.1), (4, -4.1), (4, 4.1), (-2.4, 4.1)]), (200, 200, 200), hi=(245, 245, 245),
-            lo=(140, 140, 140), k=0.7, body=True)                                         # Roof.
-    c.paint(R([(4, -4), (6.2, -3.6), (6.2, 3.6), (4, 4)]), (90, 200, 255))                # Windshield.
-    c.paint(R([(4.4, -2.6), (5.4, -2.2), (5.4, -0.8), (4.4, -1.2)]), (220, 250, 255))
-    c.paint(box(-2.6, -3.4, -2.0, 3.4), (40, 90, 140))                                    # Back window.
-    c.paint(box(6.4, -0.5, 10.2, 0.5), (245, 245, 245), body=True)                        # Hood stripe.
+    for x0, x1 in ((-11.6, -10.4), (10.2, 11.5)):  # Bumpers.
+        c.shade(box(x0, -4.4, x1, 4.4), (190, 188, 210), k=0.4, **chrome)
+    shell = R([(-10.8, -4.4), (-10, -4.9), (8, -4.9), (10.4, -3.9), (10.8, -2), (10.8, 2), (10.4, 3.9), (8, 4.9), (-10, 4.9), (-10.8, 4.4)])
+    c.shade(shell, (150, 150, 150), hi=(250, 250, 250), lo=(66, 66, 66), k=1.0, body=True)
+    c.paint(R([(-9.8, -3.6), (-3.2, -3.6), (-3.2, 3.6), (-9.8, 3.6)]), (46, 38, 56))      # Bed.
+    for y in (-2.2, 0, 2.2):
+        c.paint(box(-9.8, y - 0.35, -3.2, y + 0.35), (84, 76, 98))
+    c.shade(dot(-7, 0, 2.5), (62, 56, 76), hi=(160, 156, 184), k=0.7)                     # Spare tire.
+    c.paint(dot(-7, 0, 1.0), (206, 204, 224))
+    for y in (-3.8, 3.8):                                                                 # Roll cage.
+        c.shade(box(-6, y - 0.4, -2.6, y + 0.4), (220, 218, 236), k=0.3, **chrome)
+    c.shade(box(-3.7, -4.3, -2.7, 4.3), (220, 218, 236), k=0.3, **chrome)
+    c.paint(R([(-2.7, -3.9), (-1.7, -3.5), (-1.7, 3.5), (-2.7, 3.9)]), (44, 60, 120))     # Back window.
+    c.paint(R([(3.4, -3.6), (6.2, -4.0), (6.2, 4.0), (3.4, 3.6)]), (40, 110, 190))        # Windshield.
+    c.paint(R([(4.0, -3.4), (6.0, -3.7), (6.0, 0.6), (4.0, 0.2)]), (130, 214, 255))
+    c.paint(R([(4.6, -2.8), (5.7, -2.9), (5.7, -1.2), (4.6, -1.4)]), (246, 255, 255))
+    roof = R([(-2.0, -3.9), (3.6, -3.7), (3.6, 3.7), (-2.0, 3.9)])
+    c.shade(roof, (206, 206, 206), hi=(255, 255, 255), lo=(110, 110, 110), k=0.9, body=True)
+    c.paint(box(-1.6, -0.7, 3.4, 0.7), (250, 250, 250), body=True)                        # Racing stripe.
+    c.paint(box(6.4, -0.9, 10.6, 0.9), (250, 250, 250), body=True)
+    c.shade(box(6.9, -1.5, 9.3, 1.5), (70, 70, 70), hi=(150, 150, 150), lo=(40, 40, 40), k=0.4, body=True)  # Hood scoop.
+    c.paint(box(9.0, -1.1, 9.6, 1.1), (20, 14, 26))
+    for y in (-2.7, -0.9, 0.9, 2.7):                                                      # Roof lamps.
+        c.paint(dot(3.2, y, 0.62), (255, 226, 110))
     for side in (-1, 1):
-        c.paint(c.circle(10.3 * ca - side * 2.7 * sa, 10.3 * sa + side * 2.7 * ca, 0.9), (255, 240, 140))
-        c.paint(c.circle(-10.4 * ca - side * 3.4 * sa, -10.4 * sa + side * 3.4 * ca, 0.7), (230, 30, 30))
+        c.paint(dot(10.6, side * 3.0, 1.05), (255, 250, 190))
+        c.paint(dot(-10.6, side * 3.6, 0.85), (255, 50, 40))
     save(c, GROUP, f"truck{k}", f"trucks/truck_{k:02d}.png", outline=(10, 8, 6))
 
 
@@ -158,6 +180,19 @@ def disc(img, alpha, x, y, r, color):
     alpha[y0:y1, x0:x1] = np.maximum(alpha[y0:y1, x0:x1], cov[..., 0])
 
 
+def leaves(img, alpha, rng, x, y, r, base):
+    """A tree from above: leaf clumps climbing toward the light at the top left."""
+    disc(img, alpha, x + r * 0.35, y + r * 0.4, r, GRASS_SHADOW)
+    disc(img, alpha, x, y, r, leafy(base, 0.02))
+    for i in range(int(r * 4.5)):
+        t = i / (r * 4.5)
+        a, far = rng.uniform(0, 2 * math.pi), r * math.sqrt(rng.uniform(0, 1)) * (0.86 - 0.45 * t)
+        cx, cy = x + math.cos(a) * far - r * 0.3 * t, y + math.sin(a) * far - r * 0.34 * t
+        size = r * rng.uniform(0.2, 0.32)
+        disc(img, alpha, cx + 0.7, cy + 0.8, size, leafy(base, max(0, t * 0.8 - 0.2)))
+        disc(img, alpha, cx, cy, size, leafy(base, min(1, 0.12 + t * 0.8)))
+
+
 def rect(img, alpha, x0, y0, x1, y1, color):
     x0, y0, x1, y1 = max(0, int(x0)), max(0, int(y0)), min(W, int(x1)), min(H, int(y1))
     if x0 < x1 and y0 < y1:
@@ -185,6 +220,20 @@ def track(n, spec):
     alpha = np.zeros((H, W))
     code = np.full((H, W), SOLID, np.uint8)
 
+    # How strongly a slope along the track, or across it, faces the light.
+    toward = np.array(LIGHT[:2]) / np.hypot(*LIGHT[:2])
+    face_s = -(tang[idx] @ toward).reshape(H, W)
+    face_l = -(normal[idx] @ toward).reshape(H, W)
+    deco = np.random.default_rng(spec["seed"] + 500)  # Looks only: never the terrain.
+
+    def light(m, amount):
+        """Brightens (amount > 0) or shades the ground where m is set."""
+        up = np.clip(amount, 0, 1)[..., None]
+        down = np.clip(-amount, 0, 1)[..., None]
+        out = img + (np.array((255, 226, 160)) - img) * up
+        out = out + (np.array((44, 16, 24)) - out) * down
+        img[m] = out[m]
+
     # Packed ground under the tire wall, the soft berm, then the dirt.
     wall = d <= HW + WALL
     ground = np.array((96, 74, 52)) * (1 + 0.08 * n2[..., None])
@@ -204,6 +253,20 @@ def track(n, spec):
     img[m] = (img * (1 - cov) + dirt * cov)[m]
     code[d <= HW] = DIRT
     on = d <= HW + 1
+    # Ruts worn by the racing line, tread prints in them, and a rounded berm.
+    wander = 1.4 * np.sin(2 * np.pi * s / L * 5) + n1 * 0.8
+    for rut in (-7, 7):
+        q = (lat - rut - wander) / 2.4
+        light(on, 0.42 * 2 * q * np.exp(-q * q) * face_l - 0.12 * np.exp(-q * q))
+        prints = on & (np.abs(q) < 0.8) & (np.abs((s + np.abs(lat - rut - wander) * 0.8) % 3 - 1.5) < 0.6)
+        light(prints, np.full((H, W), -0.13))
+    ridge = (d - HW - 1.2) / 2.6
+    light(wall, -0.62 * 2 * ridge * np.exp(-ridge * ridge) * face_l * np.sign(lat))
+    for _ in range(260):  # Pebbles, lit on one side.
+        px, py = int(deco.uniform(1, W - 2)), int(deco.uniform(1, H - 2))
+        if d[py, px] < HW + EDGE + 3:
+            img[py, px] = img[py, px] * 0.5 + np.array((250, 214, 160)) * 0.5
+            img[py + 1, px + 1] *= 0.62
 
     def along(a, b):
         return (s >= frac(a)) & (s <= frac(b))
@@ -213,7 +276,8 @@ def track(n, spec):
         if kind == "bumps":
             m = along(f[1], f[2]) & on
             wave = np.cos(2 * np.pi * s / 9)
-            img[m] *= (1 + 0.2 * wave + 0.08 * np.sin(2 * np.pi * s / 9))[m][:, None]
+            slope = -np.sin(2 * np.pi * s / 9)
+            light(m, 0.55 * slope * face_s + 0.1 * wave - 0.03)
             code[m & (d <= HW + EDGE)] = BUMPS
         elif kind == "jump":
             s0 = frac(f[1])
@@ -221,15 +285,21 @@ def track(n, spec):
             k = np.clip((s - s0) / 14, 0, 1)
             face = np.array((162, 110, 64)) * (1 - k)[..., None] + np.array((214, 168, 112)) * k[..., None]
             img[ramp] = face[ramp] * (1 + 0.04 * n3[ramp])[:, None]
+            boards = np.where(np.floor(lat / 3.4) % 2 == 0, 0.08, -0.1) + 0.05 * n3
+            light(ramp, boards + 0.3 * k * np.clip(face_s, -0.6, 1))
+            light(ramp & (np.abs(lat / 3.4 - np.round(lat / 3.4)) < 0.14), np.full((H, W), -0.45))
+            arrow = ramp & (np.abs(lat) < 6.4) & (np.abs((s - s0 - 3) + np.abs(lat) * 0.6 - 4.4) < 1.3)
+            img[arrow] = (255, 226, 60)  # Points the way up.
             lip = (s >= s0 + 11) & (s < s0 + 14) & on
             planks = np.where((np.floor(lat / 3) % 2) == 0, 1.0, 0.8)
-            img[lip] = (np.array((176, 104, 40)) * planks[..., None])[lip]
+            img[lip] = (np.array((226, 146, 66)) * planks[..., None])[lip]
+            light(lip & (s >= s0 + 13), np.full((H, W), 0.55))
             stripe = (s >= s0) & (s < s0 + 2) & on
             chevron = (np.floor((lat + 40) / 4) % 2) == 0
             img[stripe & chevron] = (250, 210, 0)
             img[stripe & ~chevron] = (30, 24, 20)
             drop = (s >= s0 + 14) & (s < s0 + 22) & on
-            img[drop] *= (0.55 + 0.45 * np.clip((s - s0 - 14) / 8, 0, 1))[drop][:, None]
+            img[drop] *= (0.36 + 0.64 * np.clip((s - s0 - 14) / 8, 0, 1))[drop][:, None]
             code[(s >= s0) & (s < s0 + 14) & (d <= HW + EDGE)] = RAMP
         elif kind == "crush":
             # A row of flattened cars across the track to bounce over.
@@ -238,12 +308,22 @@ def track(n, spec):
             for j, lc in enumerate((-10.5, 0, 10.5)):
                 car = (np.abs(s - s0 - 9) <= 8) & (np.abs(lat - lc) <= 4.5) & on
                 col = np.array(colors[(j + n) % 4], float)
-                dent = 1 + 0.18 * n3 - 0.12 * (np.abs(lat - lc) > 3.2)
-                img[car] = (col * dent[..., None])[car]
-                glass = car & (np.abs(s - s0 - 9 - 1.5) <= 2.5) & (np.abs(lat - lc) <= 3)
-                img[glass] = (70, 90, 110)
-                roof_crack = car & (np.abs(s - s0 - 9 - 1.5) <= 0.6) & (np.abs(lat - lc) <= 3)
-                img[roof_crack] = (200, 220, 230)
+                u, v = s - s0 - 9, lat - lc
+                shade_m = on & (np.abs(u) <= 9) & (np.abs(v) <= 5.5) & ~car
+                light(shade_m, np.full((H, W), -0.5))  # Pressed into the dirt.
+                img[car] = col
+                # Sides curve away; the roof and hood are buckled.
+                light(car, 0.55 * np.sign(v) * np.clip((np.abs(v) - 2.6) / 1.9, 0, 1) * face_l * -1
+                      + 0.45 * np.sign(u) * np.clip((np.abs(u) - 6) / 2, 0, 1) * face_s * -1 + 0.24 * n2 * (n3 * 0.5 + 0.8))
+                roof = car & (np.abs(u - 0.4) <= 5.2) & (np.abs(v) <= 3.4)
+                img[roof] = (34, 44, 84)  # Glass all round a crushed roof.
+                top = car & (np.abs(u - 0.2) <= 2.8) & (np.abs(v) <= 2.7)
+                img[top] = highlight(tuple(col), 0.25)
+                light(top, 0.35 * n2)
+                crack = (roof & ~top & (np.abs(n3) < 0.16)) | (top & (np.abs(n2) < 0.07))
+                img[crack] = (206, 226, 244)
+                img[car & (np.abs(u) > 7) & (np.abs(np.abs(v) - 3) <= 0.9)] = (255, 246, 190) if j % 2 else (250, 60, 50)
+                img[on & (np.abs(np.abs(u) - 5) <= 1.4) & (np.abs(np.abs(v) - 4.7) <= 0.7)] = (22, 16, 26)  # Flat tires.
             code[(np.abs(s - s0 - 9) <= 8) & (d <= HW + EDGE)] = CRUSH
         elif kind == "mud":
             a, b, lo, hi = f[1:]
@@ -251,11 +331,17 @@ def track(n, spec):
             mid_l, half_l = (lo + hi) / 2, (hi - lo) / 2
             shape = ((s - mid_s) / half_s) ** 2 + ((lat - mid_l) / half_l) ** 2 + 0.35 * n2
             mud = (shape < 1) & on
-            img[mud] = (np.array((70, 46, 26)) * (1 + 0.15 * n3[..., None]))[mud]
-            rim = (shape >= 1) & (shape < 1.25) & on
-            img[rim] *= 0.7
-            shine = mud & (n2 > 0.45) & (n3 > 0.2)
-            img[shine] = (140, 110, 80)
+            gy, gx = np.gradient(n2 + 0.5 * n3)
+            wet = (gx * toward[0] + gy * toward[1]) * -1.0
+            img[mud] = (np.array((84, 50, 30)) * (1 + 0.12 * n3[..., None]))[mud]
+            light(mud, np.clip(wet * 0.75, -0.55, 0.5) - 0.12 * np.clip(1 - shape, 0, 1))
+            pool = mud & (n2 < -0.3) & (shape < 0.75)  # Standing water with sky in it.
+            img[pool] = (74, 84, 110)
+            img[pool & (n3 > 0.25)] = (170, 200, 226)
+            rim = (shape >= 1) & (shape < 1.3) & on
+            light(rim, 0.3 * face_l * np.sign(mid_l - lat) - 0.22)
+            shine = mud & (n2 > 0.4) & (n3 > 0.3)
+            img[shine] = (226, 190, 146)
             code[(shape < 1.1) & (d <= HW + EDGE)] = MUD
 
     # Checkered start line.
@@ -279,11 +365,12 @@ def track(n, spec):
             if not (0 <= xi < W and 0 <= yi < H) or dgrid[yi, xi] < HW + 6:
                 continue
             k += 1
-            paint = (230, 200, 30) if k % 7 == 0 else (235, 235, 235) if k % 7 == 3 else None
-            disc(img, alpha, x + 0.6, y + 0.8, 3.4, (12, 10, 8))
-            disc(img, alpha, x, y, 3.2, (36, 36, 40))
-            disc(img, alpha, x - 0.7, y - 0.7, 2.0, paint or (72, 72, 78))
-            disc(img, alpha, x, y, 1.3, (10, 10, 12))
+            paint = (246, 246, 246) if k % 4 == 0 else (232, 40, 44) if k % 4 == 2 else (70, 64, 84)
+            disc(img, alpha, x + 0.9, y + 1.1, 3.4, (20, 10, 16))
+            disc(img, alpha, x, y, 3.3, shadow(paint, 0.62))
+            disc(img, alpha, x - 0.35, y - 0.4, 2.8, paint)
+            disc(img, alpha, x - 1.2, y - 1.3, 1.0, highlight(paint, 0.6))
+            disc(img, alpha, x + 0.1, y + 0.1, 1.5, (14, 8, 18))
 
     # Scenery on the grass: trees, hay bales, bleachers and tufts.
     free = d > HW + WALL + 2
@@ -307,35 +394,51 @@ def track(n, spec):
             x, y = rng.integers(0, W - bw), rng.integers(0, H - bh)
             if clear(x - 2, y - 2, x + bw + 2, y + bh + 4):
                 rect(img, alpha, x + 2, y + 3, x + bw + 2, y + bh + 3, GRASS_SHADOW)
-                rect(img, alpha, x, y, x + bw, y + bh, (120, 120, 130))
-                for r in range(3):
-                    rect(img, alpha, x, y + r * 5, x + bw, y + r * 5 + 1, (170, 170, 180))
+                rect(img, alpha, x, y, x + bw, y + bh, (104, 98, 128))
+                skins = [(255, 214, 176), (230, 164, 116), (150, 92, 60), (104, 62, 44)]
+                shirts = [(250, 60, 60), (60, 120, 250), (250, 220, 60), (250, 250, 250), (60, 200, 90), (250, 140, 200), (255, 140, 30)]
+                for r in range(3):  # Each step catches the light on its edge.
+                    rect(img, alpha, x, y + r * 5, x + bw, y + r * 5 + 1, (206, 202, 224))
+                    rect(img, alpha, x, y + r * 5 + 4, x + bw, y + r * 5 + 5, (58, 50, 80))
                     for cx in range(x + 2, x + bw - 1, 3):
-                        if rng.random() < 0.8:
-                            fan = [(250, 60, 60), (60, 120, 250), (250, 220, 60), (250, 250, 250), (60, 200, 90),
-                                   (250, 140, 200)][rng.integers(0, 6)]
-                            rect(img, alpha, cx, y + r * 5 + 2, cx + 2, y + r * 5 + 4, fan)
+                        if rng.random() < 0.85:
+                            hop = int(rng.random() < 0.3)
+                            rect(img, alpha, cx, y + r * 5 + 1 - hop, cx + 2, y + r * 5 + 2 - hop, (60, 34, 30) if rng.random() < 0.6 else (220, 170, 80))
+                            rect(img, alpha, cx, y + r * 5 + 2 - hop, cx + 2, y + r * 5 + 3 - hop, skins[rng.integers(0, 4)])
+                            rect(img, alpha, cx, y + r * 5 + 3 - hop, cx + 2, y + r * 5 + 5 - hop, shirts[rng.integers(0, 7)])
+                rect(img, alpha, x, y + bh - 1, x + bw, y + bh, (58, 50, 80))
+                for px in (x, x + bw - 1):  # Pennants on the corner posts.
+                    rect(img, alpha, px, y - 1, px + 1, y + bh, (240, 240, 250))
                 break
     for _ in range(400):  # Trees.
         r = rng.uniform(5, 9)
         x, y = rng.uniform(0, W), rng.uniform(0, H)
         if clear(x - r - 1, y - r - 1, x + r + 4, y + r + 4):
-            disc(img, alpha, x + 3, y + 3, r, GRASS_SHADOW)
-            disc(img, alpha, x, y, r, (24, 96, 30))
-            disc(img, alpha, x - r * 0.25, y - r * 0.25, r * 0.72, (40, 140, 44))
-            disc(img, alpha, x - r * 0.4, y - r * 0.4, r * 0.35, (90, 190, 80))
+            leaves(img, alpha, deco, x, y, r, [(44, 150, 44), (70, 160, 36), (30, 132, 56)][deco.integers(0, 3)])
     for _ in range(300):  # Hay bales.
         x, y = rng.uniform(0, W), rng.uniform(0, H)
         if clear(x - 1, y - 1, x + 10, y + 8):
             rect(img, alpha, x + 1, y + 2, x + 10, y + 8, GRASS_SHADOW)
-            rect(img, alpha, x, y, x + 9, y + 6, (225, 190, 90))
-            for cx in (x + 3, x + 6):
-                rect(img, alpha, cx, y, cx + 1, y + 6, (170, 130, 50))
+            rect(img, alpha, x, y, x + 9, y + 6, (236, 194, 84))
+            rect(img, alpha, x, y, x + 9, y + 1, (255, 238, 160))
+            rect(img, alpha, x, y + 5, x + 9, y + 6, (160, 104, 44))
+            for _ in range(7):  # Straw.
+                sx, sy = x + deco.uniform(0, 7), y + deco.uniform(1, 5)
+                rect(img, alpha, sx, sy, sx + 2, sy + 1, (255, 226, 130) if deco.random() < 0.5 else (196, 142, 60))
+            for cx in (x + 2, x + 6):
+                rect(img, alpha, cx, y, cx + 1, y + 6, (150, 60, 40))
     for _ in range(140):  # Grass tufts.
         x, y = int(rng.uniform(0, W - 3)), int(rng.uniform(0, H - 3))
         if free[y:y + 3, x:x + 3].all():
             rect(img, alpha, x, y, x + 1, y + 2, GRASS_TUFT)
             rect(img, alpha, x + 2, y, x + 3, y + 2, GRASS_TUFT)
+
+    for _ in range(70):  # Wildflowers.
+        x, y = int(deco.uniform(1, W - 2)), int(deco.uniform(1, H - 2))
+        if free[y - 1:y + 2, x - 1:x + 2].all() and not alpha[y - 1:y + 2, x - 1:x + 2].any():
+            color = [(255, 255, 255), (255, 220, 60), (255, 130, 200)][deco.integers(0, 3)]
+            rect(img, alpha, x, y, x + 1, y + 1, color)
+            rect(img, alpha, x, y + 1, x + 1, y + 2, GRASS_TUFT)
 
     # Snap to the display colors (lightly dithered for texture) and save.
     index = rgb332.dithered(np.clip(img, 0, 255), strength=0.7)
